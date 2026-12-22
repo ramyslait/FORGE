@@ -25,7 +25,16 @@ export class ForgeDB extends Dexie {
   super(name);
   this.version(1).stores({...schema,sets:'id,sessionId,exerciseId,bindingId,timestamp'});
   this.version(2).stores(schema);
-  this.version(3).stores({...schema,workoutStates:'id'});
+  this.version(3).stores({...schema,workoutStates:'id'}).upgrade(async transaction=>{
+   const sessions=transaction.table<WorkoutSession>('sessions');
+   const active=await sessions.where('status').equals('active').toArray();
+   for(const session of active){
+    const program=await transaction.table<Program>('programs').get(session.programId);
+    const plan=program?.sessions.find(template=>template.id===session.templateId)?.exercises;
+    if(plan?.length)await transaction.table<WorkoutState>('workoutStates').put({id:session.id,plan,index:0,warmupDone:true,changes:[]});
+    else await sessions.update(session.id,{status:'abandoned',endedAt:session.startedAt});
+   }
+  });
   this.version(4).stores({...schema,workoutStates:'id',bodyweights:'id,date',trainingPreferences:'id'});
  }
 }

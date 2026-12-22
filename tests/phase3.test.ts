@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ForgeDB} from '../src/db';
-import {performance,queueProposal,resolveProposal,visibleProposals,volumeRows} from '../src/adaptation';
+import {performance,queueProposal,resolveProposal,sessionSignals,visibleProposals,volumeRows} from '../src/adaptation';
 import {seed} from './inventory-fixture';
 import {muscles,type Profile,type ProgramProposal,type SetRecord,type WorkoutSession} from '../src/model';
 const now=new Date();
@@ -19,6 +19,13 @@ test('counts actual sets and separately credits secondaries. Optional failure vo
  assert.equal(volume.find(item=>item.muscle==='upperChest')?.remaining,0);
  assert.equal(volumeRows(profile,undefined,seed.exercises,sets,[],[],[],now,true).find(item=>item.muscle==='upperChest')?.primary,2);
  assert.equal(performance(seed.bindings[0],[row],[session]).state,'Insufficient data');
+});
+test('requires two sessions for recovery, volume, and repeat discomfort observations',()=>{
+ const second={...session,id:'second',startedAt:new Date(Date.parse(timestamp)+60_000).toISOString()};
+ const states=[session,second].map(item=>({id:item.id,plan:[],index:0,warmupDone:true,changes:[],effort:'harder' as const,observation:'below plan · 2 completed working sets'}));
+ const sets=[session,second].flatMap(item=>[0,1].map(value=>({...row,id:item.id+value,sessionId:item.id,rir:1,discomfort:{area:'Shoulder',type:'Reported discomfort',notes:''}})));
+ assert.equal(sessionSignals([session],states,sets).signals.length,0);
+ assert.deepEqual(sessionSignals([session,second],states,sets).signals.map(signal=>signal.code),['RECOVERY_REVIEW','VOLUME_VARIATION','REPEATED_DISCOMFORT']);
 });
 const proposal:ProgramProposal={id:'p',type:'Weekly volume target',diff:{kind:'volume',muscle:'quads',window:'trailing-7d',before:6,after:7},reason:'Test proposal',evidence:['Session one','Session two'],state:'pending',createdAt:timestamp};
 test('proposal decisions defer, suppress duplicates, accept new evidence, and require explicit approval',async()=>{

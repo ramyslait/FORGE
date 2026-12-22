@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {db} from './db';
-import {coefficients,performance,volumeRows,volumeWindow,windowLabel} from './adaptation';
+import {coefficients,performance,sessionSignals,volumeRows,volumeWindow,windowLabel} from './adaptation';
 import {MuscleMap} from './muscle-map';
 import {Photos} from './photos';
 import {completedWork,type WorkoutState} from './training';
@@ -65,6 +65,7 @@ export function Progress({data,profile,program,includeFailure,onFailure}:{data:P
  const byExercise=new Map(data.exercises.map(exercise=>[exercise.id,exercise]));
  const work=records.filter(set=>completedWork(set)&&byExercise.get(set.exerciseId)?.movementPattern!=='Conditioning');
  const sessions=data.sessions.filter(session=>session.status==='completed'&&inRange(session.startedAt));
+ const observations=sessionSignals(sessions,data.workoutStates,records);
  const durations=sessions.flatMap(session=>session.endedAt&&Date.parse(session.endedAt)>=Date.parse(session.startedAt)?[(Date.parse(session.endedAt)-Date.parse(session.startedAt))/60_000]:[]);
  const rows=volumeRows(profile,program,data.exercises,data.sets,data.sessions,data.targets,data.workoutStates,new Date(),includeFailure);
  const row=rows.find(item=>item.muscle===muscle)!;
@@ -93,6 +94,9 @@ export function Progress({data,profile,program,includeFailure,onFailure}:{data:P
     <Metric name="Working sets" value={weekly||undefined} hint={weekly?'Trailing 7 days within selected range':'Log one working set in the trailing 7 days and selected range.'}/>
     <Metric name="Consistency" value={span>=2&&sessions.length?`${weeks.size} active weeks`:undefined} hint={span>=2&&sessions.length?'Calendar weeks with at least one completed workout.':'Select at least two weeks with one completed workout.'}/>
    </div>
+  </section>
+  <section className="panel stack"><h2>Session observations</h2>
+   {observations.signals.length?observations.signals.map(signal=><p key={signal.code+signal.reason}>{signal.reason}</p>):<p className="muted">{observations.hasTwoSessions?'No repeated effort, volume, or discomfort signal in the last two sessions in range.':'Complete two workouts with logged effort in the selected range to assess repeated signals.'}</p>}
   </section>
   <VolumeDetails row={row} side={side} setSide={setSide} select={select} rows={rows} priority={profile.musclePriorities[muscle]} exerciseStats={exerciseStats}/>
   <section className="panel stack"><h2>Machine performance</h2>

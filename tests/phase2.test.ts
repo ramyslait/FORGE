@@ -51,9 +51,11 @@ test('version 2 fixture keeps session records through the workout-state schema m
  const fixture=new Dexie('workout-migration-test');
  fixture.version(2).stores(schema);
  await fixture.table('sessions').add(old);
+ await fixture.table('programs').add(program);
+ await fixture.table('sessions').add({...old,id:'active-fixture',status:'active'});
  fixture.close();
  const upgraded=new ForgeDB('workout-migration-test');
  assert.deepEqual(await upgraded.sessions.get(old.id),old);
- assert.equal(await upgraded.workoutStates.count(),0);
+ assert.deepEqual((await upgraded.workoutStates.get('active-fixture'))?.plan,[plan]);
  await upgraded.delete();
 });

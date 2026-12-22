@@ -130,6 +130,23 @@ export async function resolveProposal(proposalId:string,action:'accepted'|'rejec
  });
 }
 
+export function sessionSignals(sessions:WorkoutSession[],states:WorkoutState[],sets:SetRecord[]){
+ const completed=[...sessions].filter(item=>item.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
+ const recent=completed.slice(0,2);
+ const recentStates=recent.map(session=>states.find(item=>item.id===session.id));
+ const recentKeys=new Set(recent.map(item=>item.id));
+ const dates=recent.map(item=>item.startedAt.slice(0,10)).join(' and ');
+ const signals:{code:string;reason:string}[]=[];
+ if(recentStates.length===2&&recentStates.every(item=>item?.effort==='harder')&&recent.every(session=>sets.filter(set=>set.sessionId===session.id&&completedWork(set)&&set.rir<=1).length>=2))signals.push({code:'RECOVERY_REVIEW',reason:'Both workouts on '+dates+' felt harder than expected and each included at least two working sets at 0–1 RIR.'});
+ for(const completion of ['below plan','above plan']){
+  if(recentStates.length===2&&recentStates.every(item=>item?.observation?.startsWith(completion)))signals.push({code:'VOLUME_VARIATION',reason:'Working set totals were '+completion+' in both completed workouts on '+dates+'.'});
+ }
+ for(const exerciseId of new Set(sets.filter(set=>set.discomfort&&recentKeys.has(set.sessionId)).map(set=>set.exerciseId))){
+  if(recent.length===2&&recent.every(session=>sets.some(set=>set.discomfort&&set.sessionId===session.id&&set.exerciseId===exerciseId)))signals.push({code:'REPEATED_DISCOMFORT',reason:'The same movement had a set discomfort report in both completed workouts on '+dates+'.'});
+ }
+ return {signals,hasTwoSessions:recent.length===2&&recentStates.every(Boolean)};
+}
+
 export function investigateVolume(profile:Profile,program:Program,exercises:Exercise[],bindings:ExerciseMachineBinding[],sets:SetRecord[],sessions:WorkoutSession[],states:WorkoutState[],targets:VolumeTarget[],injuries:InjuryRecord[]):ProgramProposal[]{
  const rows=volumeRows(profile,program,exercises,sets,sessions,targets,states);
  return rows.flatMap(row=>{
@@ -137,7 +154,10 @@ export function investigateVolume(profile:Profile,program:Program,exercises:Exer
   const related=exercises.filter(exercise=>exercise.primaryMuscles.includes(row.muscle));
   if(injuries.some(item=>item.status!=='historical'&&item.muscleOrJoint===row.muscle)||related.some(exercise=>isRestricted(exercise,injuries)||sets.some(set=>set.exerciseId===exercise.id&&set.discomfort)))return [];
   const comparable=bindings.filter(binding=>binding.configurationConfirmed&&related.some(exercise=>exercise.id===binding.exerciseId)).map(binding=>({binding,trend:performance(binding,sets,sessions)}))
-   .filter(item=>item.trend.state==='Stagnating'&&item.trend.samples.length>=3);
+   .filter(item=>{
+    const [latest,previous,earliest]=item.trend.samples;
+    return item.trend.state==='Stagnating'&&earliest?.estimate>0&&Math.abs(previous.estimate/earliest.estimate-1)<=0.01&&Math.abs(latest.estimate/earliest.estimate-1)<=0.01;
+   });
   if(new Set(comparable.map(item=>item.binding.exerciseId)).size<2)return [];
   const evidence=comparable.flatMap(({binding,trend})=>trend.samples.slice(0,3).map(({best,sessionId,count})=>{
    const state=states.find(item=>item.id===sessionId);

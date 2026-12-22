@@ -1,4 +1,5 @@
 import {db} from './db';
+import {storeProgramExerciseReferences} from './floor-crunch';
 import {bindingHistory,completedWork,isRestricted,type WorkoutState} from './training';
 import {id,muscles,now,windowFor,type Exercise,type ExerciseMachineBinding,type InjuryRecord,type MuscleRegion,type Profile,type Program,type ProgramProposal,type SetRecord,type VolumeTarget,type Window,type WorkoutSession} from './model';
 export const windowLabel=(window:Window)=>window==='calendar-week'?'Calendar week':'Trailing 7 days';
@@ -86,9 +87,12 @@ export function sameProposal(a:ProgramProposal,b:ProgramProposal){
  x.kind==='program'&&y.kind==='program'&&x.before.id===y.before.id&&JSON.stringify(x.after.sessions)===JSON.stringify(y.after.sessions)&&x.after.split===y.after.split;
 }
 export async function queueProposal(candidate:ProgramProposal,store=db){
- return store.transaction('rw',store.proposals,async()=>{
+ const diff=proposalDiff(candidate);
+ const tables=diff.kind==='program'?[store.proposals,store.equipment,store.exercises,store.bindings]:[store.proposals];
+ return store.transaction('rw',tables,async()=>{
   const previous=(await store.proposals.toArray()).filter(proposal=>sameProposal(proposal,candidate));
   if(previous.some(proposal=>proposal.state==='pending'||(proposal.state==='accepted'||proposal.state==='modified')&&!candidate.evidence.some(entry=>!proposal.evidence.includes(entry))||proposal.state==='rejected'&&proposal.suppressionUntil&&Date.parse(proposal.suppressionUntil)>Date.now()&&!candidate.evidence.some(entry=>!proposal.evidence.includes(entry))))return false;
+  if(diff.kind==='program')await storeProgramExerciseReferences(diff.after,store);
   await store.proposals.add(candidate);
   return true;
  });

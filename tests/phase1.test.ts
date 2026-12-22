@@ -5,6 +5,7 @@ import Dexie from 'dexie';
 import {schema,ForgeDB,saveProfile} from '../src/db';
 import {equipmentLibrary,exerciseLibrary} from '../src/catalog';
 import {generateProgram,nextTemplate,splits} from '../src/engine';
+import {floorCrunch,floorCrunchBinding} from '../src/floor-crunch';
 import {muscles,windowFor,type Profile,type WorkoutSession} from '../src/model';
 import {variantOptions,variants} from '../src/seed';
 import {seed} from './inventory-fixture';
@@ -54,6 +55,22 @@ test('four splits generate eligible plans and mixed schedules pin selected weekd
  const rolling=generateProgram(profile,'Full Body',seed.exercises,seed.bindings,[]);
  const last:WorkoutSession={id:'last',status:'completed',programId:rolling.id,templateId:rolling.sessions[0].id,startedAt:'2026-03-02T17:00:00Z',notes:''};
  assert.equal(nextTemplate(rolling,[last])?.id,rolling.sessions[1].id);
+});
+
+test('high abs priority gets direct work on two days with each split and respects restrictions',()=>{
+ const high={...profile,musclePriorities:{...profile.musclePriorities,abs:'high' as const}};
+ const inventory=seed.exercises.map(exercise=>exercise.id==='EX016'?{...exercise,primaryMuscles:['obliques' as const],secondaryMuscles:[{muscle:'abs' as const,coefficient:0.5}]}:exercise);
+ for(const split of splits){
+  const plan=generateProgram(high,split,inventory,seed.bindings,[]);
+  assert.equal(plan.sessions.filter(item=>item.exercises.some(exercise=>exercise.bindingId===floorCrunchBinding.id)).length,2,split);
+  assert.ok(plan.sessions.every(item=>item.exercises.length<=5));
+  assert.ok(plan.sessions.every(item=>item.exercises[0]?.exerciseId!==floorCrunch.id));
+ }
+ const direct=generateProgram(high,'PPL',seed.exercises,[...seed.bindings,{...seed.bindings[15],id:'abs-confirmed',configurationConfirmed:true}],[]);
+ assert.equal(direct.sessions.filter(item=>item.exercises.some(exercise=>exercise.bindingId==='abs-confirmed')).length,2);
+ const restricted=generateProgram(high,'Full Body',inventory,seed.bindings,[{id:'core',area:'Core',muscleOrJoint:'abs',date:profile.createdAt,status:'current',discomfortMovements:['Core'],avoidExercises:[],notes:''}]);
+ assert.ok(!restricted.sessions.some(item=>item.exercises.some(exercise=>exercise.exerciseId===floorCrunch.id)));
+ assert.match(restricted.notes,/No direct work could be scheduled for Abs/);
 });
 
 test('version 1 fixture preserves a working set and adds binding-time index',async()=>{

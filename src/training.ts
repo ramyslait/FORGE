@@ -1,4 +1,5 @@
 import {db} from './db';
+import {floorCrunchBinding} from './floor-crunch';
 import {id,now,type ExerciseMachineBinding,type SetRecord,type WorkoutSession,type SessionTemplate,type Program,type Exercise,type InjuryRecord,type Reason} from './model';
 
 export const targetRir=2;
@@ -19,6 +20,7 @@ export function recommendation(binding:ExerciseMachineBinding,plan:Prescription,
  const baseline=current[0]??previous[0];
  if(restricted||history.some(set=>set.discomfort))return {code:'DISCOMFORT',reason:'Progression is paused because this movement has a restriction or reported discomfort.'};
  if(!binding.configurationConfirmed)return {code:'UNCONFIRMED',reason:'Configuration not yet confirmed. Choose a load manually.'};
+ if(!baseline&&binding.id===floorCrunchBinding.id)return {code:'ESTABLISH_BASELINE',weight:0,reason:'Start with bodyweight to establish your floor-crunch baseline. Load records added resistance.'};
  if(!baseline)return {code:'ESTABLISH_BASELINE',reason:'First session on this machine — establishing baseline.'};
  if(current.length)return {code:'NEXT_SET',weight:baseline.weightMagnitude,reason:'Reuse your last working load in this session. Adjust it if needed.'};
  if(previous.length<2)return {code:'ONE_REAL_SET',weight:baseline.weightMagnitude,reason:'This binding has one working set. Repeat the recorded load to build a baseline.'};

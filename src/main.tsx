@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {ArrowRight,CalendarDays,ChartNoAxesCombined,Dumbbell,Flame,House,UserRound} from 'lucide-react';
 import {db} from './db';
+import {floorCrunch,storeProgramExerciseReferences} from './floor-crunch';
 import {generateProgram,nextTemplate,splits,weekdayNames} from './engine';
 import {Inventory} from './inventory';
 import {ProfileForm} from './profile';
@@ -57,16 +58,17 @@ function App(){
   void Promise.all(candidates.map(candidate=>queueProposal(candidate))).catch(error=>setError(error.message));
  },[profile?.updatedAt,program?.id,latest?.id,latestState?.observation]);
  const windowLabel=profile&&windowFor(profile)==='trailing-7d'?'Trailing 7 days':'Calendar week';
- const nameFor=(exerciseId:string)=>data?.exercises.find(exercise=>exercise.id===exerciseId)?.name??exerciseId;
+ const nameFor=(exerciseId:string)=>data?.exercises.find(exercise=>exercise.id===exerciseId)?.name??(exerciseId===floorCrunch.id?floorCrunch.name:exerciseId);
  const templateName=(template:SessionTemplate)=>template.weekday===undefined?'Rotation '+((template.rotationSlot??0)+1):weekdayNames[template.weekday];
  const approve=async()=>{
   if(!draft||!draft.sessions.some(template=>template.exercises.length))return;
   setError('');
   try{
    if(program){await proposeGeneratedProgram(program,draft);setDraft(undefined);return}
-   await db.transaction('rw',db.programs,async()=>{
+   await db.transaction('rw',[db.programs,db.equipment,db.exercises,db.bindings],async()=>{
     const previous=await db.programs.orderBy('version').last();
     if(await db.programs.where('approvalState').equals('approved').count())throw Error('An approved program already exists. Reopen the program preview to propose changes.');
+    await storeProgramExerciseReferences(draft,db);
     await db.programs.add({...draft,approvalState:'approved',version:(previous?.version??0)+1});
    });
    setDraft(undefined);

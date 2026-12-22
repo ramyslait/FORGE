@@ -52,7 +52,7 @@ function VolumeDetails({row,side,setSide,select,rows,priority,exerciseStats}:{ro
   <details><summary>Exercises in selected date range</summary>{exerciseStats.length?exerciseStats.map(({exercise,primary,secondary,count})=><p className="line" key={exercise.id}>{exercise.name} · {count} working sets · {format(primary)} primary · {format(secondary)} secondary</p>):<p className="muted">Log at least one contributing working set in the selected range.</p>}</details>
  </section>;
 }
-export function Progress({data,profile,program,includeFailure,onFailure}:{data:ProgressData;profile:Profile;program?:Program;includeFailure:boolean;onFailure:(value:boolean)=>void}){
+export function Progress({data,profile,program,view,includeFailure,onFailure}:{data:ProgressData;profile:Profile;program?:Program;view:'Overview'|'Muscles'|'Photos';includeFailure:boolean;onFailure:(value:boolean)=>void}){
  const [period,setPeriod]=useState('week');
  const [side,setSide]=useState<'Front'|'Back'>('Front');
  const [muscle,select]=useState<MuscleRegion>('upperChest');
@@ -83,22 +83,25 @@ export function Progress({data,profile,program,includeFailure,onFailure}:{data:P
   return sets.length&&(weights.primary||weights.secondary)?[{exercise,count:sets.length,primary:sets.length*weights.primary,secondary:sets.length*weights.secondary}]:[];
  });
  const weekly=work.filter(set=>Date.parse(set.timestamp)>=date-7*day).length;
+ if(view==='Photos')return <Photos/>;
  return <>
-  <section className="intro"><h1>Progress.</h1></section>
   <section className="panel stack">
    <div className="spread"><h2>Training log</h2><span className="pill">{period==='week'?'Last 7 days':period==='month'?'Last 30 days':'Custom range'}</span></div>
    <div className="chips">{['week','month','custom'].map(value=><button key={value} aria-pressed={period===value} onClick={()=>setPeriod(value)}>{value==='week'?'Week':value==='month'?'Month':'Custom'}</button>)}</div>
    {period==='custom'&&<div className="columns"><label>From<input type="date" value={from} onChange={event=>setFrom(event.target.value)}/></label><label>To<input type="date" min={from} value={to} onChange={event=>setTo(event.target.value)}/></label></div>}
-   <div className="columns">
+   {view==='Overview'&&<div className="columns">
     <Metric name="Completed workouts" value={sessions.length||undefined} hint={sessions.length?'In selected range':'Finish one workout in range.'}/>
     <Metric name="Average duration" value={durations.length?Math.round(durations.reduce((sum,value)=>sum+value,0)/durations.length)+' min':undefined} hint={durations.length?'From workouts with an end time':'Finish one timed workout in range.'}/>
     <Metric name="Working sets" value={weekly||undefined} hint={weekly?'Trailing 7 days within selected range':'Log one working set in the trailing 7 days and selected range.'}/>
     <Metric name="Consistency" value={span>=2&&sessions.length?`${weeks.size} active weeks`:undefined} hint={span>=2&&sessions.length?'Calendar weeks with at least one completed workout.':'Select at least two weeks with one completed workout.'}/>
-   </div>
+   </div>}
   </section>
+  {view==='Overview'?<>
+  <Bodyweight profile={profile} entries={entries}/>
   <section className="panel stack"><h2>Session observations</h2>
    {observations.signals.length?observations.signals.map(signal=><p key={signal.code+signal.reason}>{signal.reason}</p>):<p className="muted">{observations.hasTwoSessions?'No repeated effort, volume, or discomfort signal in the last two sessions in range.':'Complete two workouts with logged effort in the selected range to assess repeated signals.'}</p>}
   </section>
+  </>:<>
   <VolumeDetails row={row} side={side} setSide={setSide} select={select} rows={rows} priority={profile.musclePriorities[muscle]} exerciseStats={exerciseStats}/>
   <section className="panel stack"><h2>Machine performance</h2>
    <p className="muted">Performance compares rep-adjusted sets or timed holds on the same confirmed binding in the selected range.</p>
@@ -116,7 +119,6 @@ export function Progress({data,profile,program,includeFailure,onFailure}:{data:P
    </details>
    <label className="check"><input type="checkbox" checked={includeFailure} onChange={event=>onFailure(event.target.checked)}/>Include completed failure sets in muscle volume</label>
   </section>
-  <Bodyweight profile={profile} entries={entries}/>
-  <Photos/>
+  </>}
  </>;
 }

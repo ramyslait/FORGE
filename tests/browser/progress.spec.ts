@@ -8,10 +8,12 @@ test('shows honest empty states, tracks bodyweight, and downscales a local photo
  await page.getByRole('button',{name:'Create profile'}).click();
  await page.getByRole('button',{name:'Progress',exact:true}).click();
  await expect(page.getByText('Finish one workout in range.')).toBeVisible();
+ await page.getByRole('button',{name:'Muscles',exact:true}).click();
  await expect(page.getByText('Training volume is not a measure of muscle size or development.')).toBeVisible();
  await page.getByRole('button',{name:'Back',exact:true}).click();
  await page.getByLabel('Muscle region').selectOption('glutes');
  await expect(page.getByRole('heading',{name:'Glutes'})).toBeVisible();
+ await page.getByRole('button',{name:'Overview',exact:true}).click();
  await page.getByLabel('New measurement (kg)').fill('71');
  await page.getByRole('button',{name:'Log measurement'}).click();
  await expect(page.getByText('Change in range · 1 kg')).toBeVisible();
@@ -20,6 +22,7 @@ test('shows honest empty states, tracks bodyweight, and downscales a local photo
   const context=canvas.getContext('2d')!;context.fillStyle='#445';context.fillRect(0,0,2000,1000);
   return canvas.toDataURL('image/png').split(',')[1];
  });
+ await page.getByRole('button',{name:'Photos',exact:true}).click();
  await page.getByText('Add a photo',{exact:true}).click();
  await page.getByLabel('Camera or photo library').setInputFiles({name:'progress.png',mimeType:'image/png',buffer:Buffer.from(base64,'base64')});
  await page.getByLabel('Photo date').fill('2026-02-01');

@@ -21,6 +21,13 @@ test('onboard, approve a mixed plan, add and edit equipment, and reopen offline'
  await expect(page.locator('summary').filter({hasText:'Rotation 2'})).toBeVisible();
  await page.getByRole('button',{name:'Approve program'}).click();
  await expect(page.getByText('Version 1',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Gym equipment',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Inventory'})).toBeVisible();
+ await expect(page.getByText('Version 1',{exact:true})).toHaveCount(0);
+ await page.goBack();
+ await expect(page.getByRole('button',{name:'Plan',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(page.getByText('Version 1',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Gym equipment',exact:true}).click();
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'Inventory'})});
  await inventory.getByRole('button',{name:'Equipment',exact:true}).click();
  await inventory.getByRole('button',{name:'Add equipment',exact:true}).click();
@@ -37,6 +44,8 @@ test('onboard, approve a mixed plan, add and edit equipment, and reopen offline'
  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
  await context.setOffline(true);
  await page.reload();
+ await expect(page.getByRole('heading',{name:'Inventory'})).toBeVisible();
+ await page.getByRole('button',{name:'Home',exact:true}).click();
  await expect(page.getByText('Welcome, Casey.')).toBeVisible();
  await page.getByRole('button',{name:'View program'}).click();
  await expect(page.getByText('Version 1',{exact:true})).toBeVisible();

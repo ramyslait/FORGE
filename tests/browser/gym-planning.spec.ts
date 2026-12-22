@@ -10,6 +10,7 @@ test('select gym equipment in bulk and generate a plan with working machine setu
  await uploadInventory(page);
  await page.getByRole('button',{name:'Create profile'}).click();
  await page.getByRole('button',{name:'Choose a split'}).click();
+ await page.getByRole('button',{name:'Gym equipment',exact:true}).click();
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'Inventory'})});
  await inventory.getByRole('button',{name:'Equipment',exact:true}).click();
  await inventory.getByText('Select gym equipment',{exact:true}).click();
@@ -19,6 +20,7 @@ test('select gym equipment in bulk and generate a plan with working machine setu
  await inventory.getByRole('checkbox',{name:'High pulley with rope · Cable',exact:true}).check();
  await inventory.getByRole('button',{name:'Add selected equipment (2)'}).click();
  await expect(inventory.getByRole('status')).toHaveText('2 equipment templates added to your gym.');
+ await page.getByRole('button',{name:'Plan',exact:true}).click();
  await page.getByRole('button',{name:'Preview plan'}).click();
  await expect(page.getByText(/Matched [1-9]\d* new exercise setups/)).toBeVisible();
  const preview=page.locator('section').filter({has:page.getByText('Preview',{exact:true})});

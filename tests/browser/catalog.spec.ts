@@ -10,6 +10,7 @@ test('browse by muscle and replace an upper-chest exercise with a pin-stack incl
  await uploadInventory(page);
  await page.getByRole('button',{name:'Create profile'}).click();
  await page.getByRole('button',{name:'Choose a split'}).click();
+ await page.getByRole('button',{name:'Gym equipment',exact:true}).click();
  const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'Inventory'})});
  await inventory.getByRole('combobox',{name:'Target muscle'}).selectOption('upperChest');
  await inventory.getByLabel('Search exercises').fill('incline weight stack');
@@ -17,6 +18,7 @@ test('browse by muscle and replace an upper-chest exercise with a pin-stack incl
  await inventory.getByRole('button',{name:'Equipment',exact:true}).click();
  await inventory.getByLabel('Search equipment').fill('incline');
  await expect(inventory.locator('summary').filter({hasText:'Seated incline chest press'})).toHaveCount(2);
+ await page.getByRole('button',{name:'Plan',exact:true}).click();
  await page.getByRole('button',{name:'Preview plan'}).click();
  await page.getByRole('button',{name:'Approve program'}).click();
  await page.getByRole('button',{name:'Edit program'}).click();
@@ -72,6 +74,7 @@ test('schedule a bodyweight plank and log a first set in seconds',async({page})=
  await expect(page.getByText('0 kg',{exact:true})).toBeVisible();
  await page.getByLabel('Hold (seconds)').fill('25');
  await page.getByRole('button',{name:'Log set'}).click();
+ await page.getByRole('button',{name:'Skip rest'}).click();
  await page.getByText('Logged sets · 1',{exact:true}).click();
  await expect(page.getByText(/0 kg × 25 seconds/)).toBeVisible();
 });

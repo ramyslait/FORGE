@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Download} from 'lucide-react';
-export function PwaStatus(){
+export function PwaStatus({showInstall=true}:{showInstall?:boolean}){
  const mode=window.matchMedia('(display-mode: standalone)');
  const [standalone,setStandalone]=useState(mode.matches||Boolean((navigator as Navigator & {standalone?:boolean}).standalone));
  const [waiting,setWaiting]=useState<ServiceWorker>();
@@ -24,7 +24,7 @@ export function PwaStatus(){
   return ()=>{active=false;mode.removeEventListener('change',change);navigator.serviceWorker?.removeEventListener('controllerchange',controller)};
  },[]);
  return <>
-  {!standalone&&<aside className="install"><Download size={17}/><span>Safari tab data can be evicted. In Safari, tap <strong>Share → Add to Home Screen</strong>.</span></aside>}
+  {showInstall&&!standalone&&<aside className="install"><Download size={17}/><span>Safari tab data can be evicted. In Safari, tap <strong>Share → Add to Home Screen</strong>.</span></aside>}
   {waiting&&<aside className="notice spread"><span>Update available</span><button onClick={()=>{window.dispatchEvent(new Event('forge-update'));waiting.postMessage('SKIP_WAITING')}}>Reload</button></aside>}
   {error&&<aside className="notice" role="alert">Offline setup failed. Reload while connected to finish installation.</aside>}
  </>;

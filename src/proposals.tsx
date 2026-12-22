@@ -97,7 +97,7 @@ function PlanEditor({initial,exercises,bindings,equipment=[],onSave,saveLabel}:{
  </form>;
 }
 
-export function CustomProgram({program,exercises,bindings,equipment}:{program:Program}&Catalog){
+export function CustomProgram({program,exercises,bindings,equipment,onProposed}:{program:Program;onProposed?:()=>void}&Catalog){
  const [open,setOpen]=useState(false);
  const [status,setStatus]=useState('');
  return <section className="panel stack">
@@ -107,6 +107,7 @@ export function CustomProgram({program,exercises,bindings,equipment}:{program:Pr
     reason:'USER_PROGRAM_EDIT · You requested changes to the approved training program.',
     evidence:[`Approved version ${program.version} · ${new Date(program.createdAt).toLocaleDateString()}`],state:'pending',createdAt:now()});
    setOpen(false);setStatus(queued?'Proposal ready for review.':'An equivalent proposal already exists.');
+   if(queued)onProposed?.();
   }}/>}
   {status&&<p role="status">{status}</p>}
  </section>;
@@ -127,7 +128,7 @@ function ProgramSnapshot({title,program,exercises,bindings}:{title:string;progra
  </details>;
 }
 
-function ProposalCard({proposal,exercises,bindings,equipment,readOnly=false}:{proposal:ProgramProposal;readOnly?:boolean}&Catalog){
+function ProposalCard({proposal,exercises,bindings,equipment,readOnly=false,onProgramUpdated}:{proposal:ProgramProposal;readOnly?:boolean;onProgramUpdated?:()=>void}&Catalog){
  const diff=proposalDiff(proposal);
  const [modifying,setModifying]=useState(false);
  const [amount,setAmount]=useState(diff.kind==='volume'?String(diff.after):'');
@@ -136,7 +137,10 @@ function ProposalCard({proposal,exercises,bindings,equipment,readOnly=false}:{pr
  const decide=async(action:Parameters<typeof resolveProposal>[1],modified?:number|Program)=>{
   if(busy)return;
   setBusy(true);setError('');
-  try{await resolveProposal(proposal.id,action,modified);setModifying(false)}
+  try{
+   await resolveProposal(proposal.id,action,modified);setModifying(false);
+   if(diff.kind==='program'&&(action==='accepted'||action==='modified'))onProgramUpdated?.();
+  }
   catch(error){setError((error as Error).message)}
   finally{setBusy(false)}
  };
@@ -158,12 +162,12 @@ function ProposalCard({proposal,exercises,bindings,equipment,readOnly=false}:{pr
  </details>;
 }
 
-export function Proposals({proposals,exercises,bindings,equipment,audit=false}:{proposals:ProgramProposal[];audit?:boolean}&Catalog){
+export function Proposals({proposals,exercises,bindings,equipment,audit=false,onProgramUpdated}:{proposals:ProgramProposal[];audit?:boolean;onProgramUpdated?:()=>void}&Catalog){
  const visible=visibleProposals(proposals);
  const later=proposals.filter(item=>!visible.includes(item));
  if(!audit&&!visible.length)return null;
  return <section className="panel stack"><h2>{audit?'Proposal audit trail':'Pending proposals'}</h2>
-  {visible.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} exercises={exercises} bindings={bindings} equipment={equipment}/>)}
+  {visible.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} exercises={exercises} bindings={bindings} equipment={equipment} onProgramUpdated={onProgramUpdated}/>)}
   {audit&&later.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} exercises={exercises} bindings={bindings} equipment={equipment} readOnly/>)}
   {audit&&!proposals.length&&<p className="muted">No proposals have been recorded.</p>}
  </section>;

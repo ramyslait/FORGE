@@ -16,9 +16,12 @@ test('a split change shows at workout start and applies only after acceptance',a
  await page.locator('label').filter({hasText:/^Abs/}).locator('select').selectOption('high');
  await page.getByRole('button',{name:'Save profile'}).click();
  await page.getByRole('button',{name:'Program',exact:true}).click();
+ await page.getByRole('button',{name:'Build a new plan'}).click();
  await page.getByLabel('Training split').selectOption('PPL');
  await page.getByRole('button',{name:'Preview plan'}).click();
  await page.getByRole('button',{name:'Create proposal'}).click();
+ await expect(page.getByRole('button',{name:'Changes',exact:true})).toHaveAttribute('aria-current','page');
+ await page.getByRole('button',{name:'Plan',exact:true}).click();
  await expect(page.getByText('Version 1',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Home',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Pending proposals'})).toBeVisible();
@@ -28,7 +31,9 @@ test('a split change shows at workout start and applies only after acceptance',a
  await expect(page.getByRole('heading',{name:'Pending proposals'})).toHaveCount(0);
  await page.getByRole('button',{name:'Program',exact:true}).click();
  await expect(page.getByText('Version 2',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Changes',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Proposal audit trail'})).toBeVisible();
+ await page.getByRole('button',{name:'Plan',exact:true}).click();
  const active=page.locator('section').filter({has:page.getByText('Version 2',{exact:true})});
  const scheduled=active.locator('details').filter({hasText:'Crunch · Floor'});
  await expect(scheduled).toHaveCount(2);

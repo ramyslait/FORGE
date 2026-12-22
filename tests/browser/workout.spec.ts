@@ -32,7 +32,7 @@ test('log a warm-up and working set, recover offline, and finish',async({page,co
  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
  await context.setOffline(true);
  await page.reload();
- await page.getByRole('button',{name:'Resume workout'}).click();
+ await expect(page.getByRole('heading',{name:'Rest',exact:true})).toBeVisible();
  await expect(page.getByText('1/2 working sets')).toBeVisible();
  await page.getByRole('button',{name:'Skip rest'}).click();
  for(let i=0;i<5;i++)await page.getByRole('button',{name:'Skip remaining sets'}).click();

@@ -1,0 +1,26 @@
+import {expect,test} from '@playwright/test';
+test('export local data, show the restore diff, and restore after deletion',async({page})=>{
+ await page.goto('./');
+ await page.getByLabel('Username').fill('Taylor');
+ await page.getByLabel('Birthday').fill('1995-02-01');
+ await page.getByLabel('Height (cm)').fill('170');
+ await page.getByLabel('Bodyweight (kg)').fill('70');
+ await page.getByRole('button',{name:'Create profile'}).click();
+ await expect(page.getByRole('heading',{name:'Backup due'})).toBeVisible();
+ await page.getByRole('button',{name:'Manage data'}).click();
+ const download=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Export JSON backup'}).click();
+ const downloaded=await download;
+ expect(downloaded.suggestedFilename()).toMatch(/^FORGE-.*\.json$/);
+ const path=await downloaded.path();
+ await expect(page.getByText('Backup download started.')).toBeVisible();
+ await page.getByRole('button',{name:'Delete all local data'}).click();
+ await page.getByRole('button',{name:'Confirm deletion of all data'}).click();
+ await expect(page.getByRole('heading',{name:'Restore a backup'})).toBeVisible();
+ await page.getByLabel('Choose a FORGE JSON file').setInputFiles(path!);
+ await expect(page.getByRole('heading',{name:'Restore preview'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Create profile'})).toBeVisible();
+ await page.getByRole('button',{name:'Confirm restore'}).click();
+ await expect(page.getByText('Welcome, Taylor.')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Backup',exact:true})).toBeVisible();
+});

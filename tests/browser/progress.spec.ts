@@ -1,0 +1,34 @@
+import {expect,test} from '@playwright/test';
+test('shows honest empty states, tracks bodyweight, and downscales a local photo',async({page})=>{
+ await page.goto('./');
+ await page.getByLabel('Username').fill('Alex');
+ await page.getByLabel('Birthday').fill('1995-02-01');
+ await page.getByLabel('Height (cm)').fill('170');
+ await page.getByLabel('Bodyweight (kg)').fill('70');
+ await page.getByRole('button',{name:'Create profile'}).click();
+ await page.getByRole('button',{name:'Progress',exact:true}).click();
+ await expect(page.getByText('Finish one workout in range.')).toBeVisible();
+ await expect(page.getByText('Training volume is not a measure of muscle size or development.')).toBeVisible();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
+ await page.getByLabel('Muscle region').selectOption('glutes');
+ await expect(page.getByRole('heading',{name:'Glutes'})).toBeVisible();
+ await page.getByLabel('New measurement (kg)').fill('71');
+ await page.getByRole('button',{name:'Log measurement'}).click();
+ await expect(page.getByText('Change in range · 1 kg')).toBeVisible();
+ const base64=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');canvas.width=2000;canvas.height=1000;
+  const context=canvas.getContext('2d')!;context.fillStyle='#445';context.fillRect(0,0,2000,1000);
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await page.getByText('Add a photo',{exact:true}).click();
+ await page.getByLabel('Camera or photo library').setInputFiles({name:'progress.png',mimeType:'image/png',buffer:Buffer.from(base64,'base64')});
+ await page.getByLabel('Photo date').fill('2026-02-01');
+ await page.getByRole('button',{name:'Save photo'}).click();
+ await page.getByText('2026-02-01 · front',{exact:true}).click();
+ const image=page.getByRole('img',{name:'front progress photo, 2026-02-01'});
+ await expect(image).toHaveAttribute('width','1600');
+ await expect(image).toHaveAttribute('height','800');
+ await page.getByRole('button',{name:'Delete photo'}).click();
+ await page.getByRole('button',{name:'Confirm deletion'}).click();
+ await expect(image).toHaveCount(0);
+});

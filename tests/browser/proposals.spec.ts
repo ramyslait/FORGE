@@ -1,0 +1,27 @@
+import {expect,test} from '@playwright/test';
+import {uploadInventory} from './inventory';
+test('a split change shows at workout start and applies only after acceptance',async({page})=>{
+ await page.goto('./');
+ await page.getByLabel('Username').fill('Jordan');
+ await page.getByLabel('Birthday').fill('1995-02-01');
+ await page.getByLabel('Height (cm)').fill('170');
+ await page.getByLabel('Bodyweight (kg)').fill('70');
+ await uploadInventory(page);
+ await page.getByRole('button',{name:'Create profile'}).click();
+ await page.getByRole('button',{name:'Choose a split'}).click();
+ await page.getByRole('button',{name:'Preview plan'}).click();
+ await page.getByRole('button',{name:'Approve program'}).click();
+ await page.getByLabel('Training split').selectOption('PPL');
+ await page.getByRole('button',{name:'Preview plan'}).click();
+ await page.getByRole('button',{name:'Create proposal'}).click();
+ await expect(page.getByText('Version 1',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Home',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Pending proposals'})).toBeVisible();
+ await page.getByRole('button',{name:'Start workout'}).click();
+ await expect(page.getByRole('heading',{name:'Pending proposals'})).toBeVisible();
+ await page.getByRole('button',{name:'Accept',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Pending proposals'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Program',exact:true}).click();
+ await expect(page.getByText('Version 2',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Proposal audit trail'})).toBeVisible();
+});

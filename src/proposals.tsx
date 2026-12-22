@@ -3,6 +3,8 @@ import {proposalDiff,queueProposal,resolveProposal,visibleProposals,windowLabel,
 import {weekdayNames} from './engine';
 import {exerciseLibrary,workUnit} from './catalog';
 import {BindingForm} from './inventory';
+import {db} from './db';
+import type {GymSetup} from './gym-planning';
 import {id,muscleLabel,now,type Equipment,type Exercise,type ExerciseMachineBinding,type Program,type ProgramProposal,type SessionTemplate} from './model';
 import type {WorkoutState} from './training';
 
@@ -110,11 +112,11 @@ export function CustomProgram({program,exercises,bindings,equipment}:{program:Pr
  </section>;
 }
 
-export async function proposeGeneratedProgram(before:Program,after:Program){
+export async function proposeGeneratedProgram(before:Program,after:Program,setups:GymSetup[]=[]){
  return queueProposal({id:id(),type:before.split===after.split?'Program reorganization':'Training split change',
   diff:{kind:'program',before,after},reason:after.notes,
   evidence:[`Current version ${before.version} · ${before.sessions.length} sessions`,`Preview · ${after.sessions.length} sessions · ${new Date(after.createdAt).toLocaleDateString()}`],
-  state:'pending',createdAt:now()});
+  state:'pending',createdAt:now()},db,setups);
 }
 
 function ProgramSnapshot({title,program,exercises,bindings}:{title:string;program:Program}&Catalog){

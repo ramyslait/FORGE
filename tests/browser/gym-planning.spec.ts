@@ -1,0 +1,36 @@
+import {expect,test} from '@playwright/test';
+import {uploadInventory} from './inventory';
+
+test('select gym equipment in bulk and generate a plan with working machine setups',async({page})=>{
+ await page.goto('./');
+ await page.getByLabel('Username').fill('Gym fixture');
+ await page.getByLabel('Birthday').fill('1995-02-01');
+ await page.getByLabel('Height (cm)').fill('170');
+ await page.getByLabel('Bodyweight (kg)').fill('70');
+ await uploadInventory(page);
+ await page.getByRole('button',{name:'Create profile'}).click();
+ await page.getByRole('button',{name:'Choose a split'}).click();
+ const inventory=page.locator('section').filter({has:page.getByRole('heading',{name:'Inventory'})});
+ await inventory.getByRole('button',{name:'Equipment',exact:true}).click();
+ await inventory.getByText('Select gym equipment',{exact:true}).click();
+ await inventory.getByLabel('Find gym equipment').fill('incline');
+ await inventory.getByRole('checkbox',{name:'Seated incline chest press · Pin-selected weight stack',exact:true}).check();
+ await inventory.getByLabel('Find gym equipment').fill('high pulley with rope');
+ await inventory.getByRole('checkbox',{name:'High pulley with rope · Cable',exact:true}).check();
+ await inventory.getByRole('button',{name:'Add selected equipment (2)'}).click();
+ await expect(inventory.getByRole('status')).toHaveText('2 equipment templates added to your gym.');
+ await page.getByRole('button',{name:'Preview plan'}).click();
+ await expect(page.getByText(/Matched [1-9]\d* new exercise setups/)).toBeVisible();
+ const preview=page.locator('section').filter({has:page.getByText('Preview',{exact:true})});
+ await preview.locator('summary').first().click();
+ await expect(preview.getByText('Seated incline chest press · Weight stack',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Approve program'}).click();
+ await expect(page.getByText('Version 1',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Home',exact:true}).click();
+ await page.getByRole('button',{name:'Start workout'}).click();
+ await page.getByRole('button',{name:'Continue to exercises'}).click();
+ await page.getByRole('button',{name:'Skip remaining sets'}).click();
+ await expect(page.getByRole('heading',{name:'Seated incline chest press · Weight stack'})).toBeVisible();
+ await expect(page.getByText('Confirmed machine',{exact:true})).toBeVisible();
+ await expect(page.getByText('Start light',{exact:true})).toBeVisible();
+});

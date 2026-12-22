@@ -5,7 +5,8 @@ import {ArrowRight,CalendarDays,ChartNoAxesCombined,Dumbbell,Flame,House,UserRou
 import {db} from './db';
 import {workUnit} from './catalog';
 import {floorCrunch,storeProgramExerciseReferences} from './floor-crunch';
-import {generateProgram,nextTemplate,splits,weekdayNames} from './engine';
+import {nextTemplate,splits,weekdayNames} from './engine';
+import {previewGymPlan,storeGymSetups,type GymPlanPreview} from './gym-planning';
 import {Inventory} from './inventory';
 import {ProfileForm} from './profile';
 import {PwaStatus} from './pwa';
@@ -25,7 +26,9 @@ const navigation=[{page:'Home',icon:House},{page:'Program',icon:CalendarDays},{p
 function App(){
  const [page,setPage]=useState<Page>('Home');
  const [split,setSplit]=useState<typeof splits[number]>('Full Body');
- const [draft,setDraft]=useState<Program>();
+ const [preview,setDraft]=useState<GymPlanPreview>();
+ const [excludedGear,setExcludedGear]=useState<string[]>([]);
+ const draft=preview?.program;
  const [error,setError]=useState('');
  const [loadingError,setLoadingError]=useState('');
  const data=useLiveQuery(async()=>{
@@ -59,17 +62,19 @@ function App(){
   void Promise.all(candidates.map(candidate=>queueProposal(candidate))).catch(error=>setError(error.message));
  },[profile?.updatedAt,program?.id,latest?.id,latestState?.observation]);
  const windowLabel=profile&&windowFor(profile)==='trailing-7d'?'Trailing 7 days':'Calendar week';
- const nameFor=(exerciseId:string)=>data?.exercises.find(exercise=>exercise.id===exerciseId)?.name??(exerciseId===floorCrunch.id?floorCrunch.name:exerciseId);
+ const exerciseFor=(exerciseId:string)=>data?.exercises.find(exercise=>exercise.id===exerciseId)??preview?.setups.find(setup=>setup.exercise.id===exerciseId)?.exercise??(exerciseId===floorCrunch.id?floorCrunch:undefined);
+ const nameFor=(exerciseId:string)=>exerciseFor(exerciseId)?.name??exerciseId;
  const templateName=(template:SessionTemplate)=>template.weekday===undefined?'Rotation '+((template.rotationSlot??0)+1):weekdayNames[template.weekday];
  const approve=async()=>{
-  if(!draft||!draft.sessions.some(template=>template.exercises.length))return;
+  if(!draft||draft.sessions.some(template=>!template.exercises.length))return;
   setError('');
   try{
-   if(program){await proposeGeneratedProgram(program,draft);setDraft(undefined);return}
+   if(program){await proposeGeneratedProgram(program,draft,preview?.setups);setDraft(undefined);return}
    await db.transaction('rw',[db.programs,db.equipment,db.exercises,db.bindings],async()=>{
     const previous=await db.programs.orderBy('version').last();
     if(await db.programs.where('approvalState').equals('approved').count())throw Error('An approved program already exists. Reopen the program preview to propose changes.');
     await storeProgramExerciseReferences(draft,db);
+    await storeGymSetups(draft,preview?.setups??[],db);
     await db.programs.add({...draft,approvalState:'approved',version:(previous?.version??0)+1});
    });
    setDraft(undefined);
@@ -106,14 +111,23 @@ function App(){
      <section className="panel stack">
       <h2>{program?'Generate a new version':'Generate a program'}</h2>
       <label>Training split<select value={split} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>{splits.map(value=><option key={value}>{value}</option>)}</select></label>
-      <button onClick={()=>setDraft(generateProgram(profile,split,data.exercises,data.bindings,data.injuries,data.sessions,data.sets))}>Preview plan</button>
+      <details className="stack"><summary>Gym equipment · {data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</summary>
+       {data.equipment.map(item=><label className="check" key={item.id}><input type="checkbox" checked={!excludedGear.includes(item.id)} onChange={event=>{
+        const checked=event.target.checked;
+        setExcludedGear(current=>checked?current.filter(key=>key!==item.id):[...current,item.id]);setDraft(undefined);
+       }}/>{item.name}</label>)}
+       <p className="muted">Add equipment in Inventory. FORGE will match exercises to your selected equipment when you preview a plan.</p>
+      </details>
+      <button onClick={()=>setDraft(previewGymPlan(profile,split,data,excludedGear.length?data.equipment.filter(item=>!excludedGear.includes(item.id)).map(item=>item.id):undefined))}>Preview plan</button>
      </section>
      {(draft||program)&&<section className="panel stack">
       <div className="spread"><h2>{(draft??program)!.split}</h2><span className="pill">{draft?'Preview':'Version '+program?.version}</span></div>
       <p className="muted">{(draft??program)!.notes.split(' · ').at(-1)}</p>
-      {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{templateName(template)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line" key={item.exerciseId}><span>{nameFor(item.exerciseId)}</span><small>{item.sets} × {item.repRange.join('–')} {workUnit(data.exercises.find(exercise=>exercise.id===item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
+      {preview&&preview.setups.length>0&&<p className="muted">Matched {preview.setups.length} new exercise setups to your gym equipment.</p>}
+      {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{templateName(template)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line" key={item.exerciseId}><span><span>{nameFor(item.exerciseId)}</span><small className="block">{(data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding)?.bindingName}</small></span><small>{item.sets} × {item.repRange.join('–')} {workUnit(exerciseFor(item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
       {error&&<p className="notice" role="alert">{error}</p>}
-      {draft&&<button className="primary" disabled={!draft.sessions.some(template=>template.exercises.length)} onClick={approve}>{program?'Create proposal':'Approve program'}</button>}
+      {draft?.sessions.some(template=>!template.exercises.length)&&<p className="muted">This split has a session without matching equipment. Select more equipment or preview another split.</p>}
+      {draft&&<button className="primary" disabled={draft.sessions.some(template=>!template.exercises.length)} onClick={approve}>{program?'Create proposal':'Approve program'}</button>}
      </section>}
      {program&&<CustomProgram key={program.id} program={program} {...data}/>}
      <Proposals {...data} audit/>

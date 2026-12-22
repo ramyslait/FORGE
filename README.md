@@ -8,7 +8,7 @@ Use **Import private inventory** during profile creation to load a FORGE invento
 
 ## Built-in training library
 
-Equipment templates distinguish pin-selected weight stacks, plate-loaded machines, cable stations, free weights, and bodyweight setups. Browse them by target muscle in Program → Inventory. Built-in equipment is available as a template when creating a confirmed setup for a specific gym. In Edit program, replacements use the same primary muscle groups. Use Add exercise for a new slot.
+Equipment templates distinguish pin-selected weight stacks, plate-loaded machines, cable stations, free weights, and bodyweight setups. Browse them by target muscle in Program → Inventory. Built-in equipment is available as a template when creating a confirmed setup for a specific gym. In Edit program, replacements use the same primary muscle groups. Use Add exercise for a new slot. Program previews use confirmed gym equipment and offer compatible built-in exercises with separate load histories. Use Select gym equipment to add several templates at once, or change the selected equipment for a specific plan under Program.
 
 Catalog references include the [StrengthLog exercise directory](https://www.strengthlog.com/exercise-directory/), [cable crunch](https://www.strengthlog.com/cable-crunch/), [plank](https://www.strengthlog.com/plank/), [Hammer Strength equipment catalog](https://www.lifefitness.com/en-us/brands/hammer-strength), [Iso-Lateral manuals](https://resources.lifefitness.com/hub/life-fitness/en-US/1000419-0001-xd_32ce9968be620066-6b5ac64-1817a3e5ec1--7f3d.ditamap?onepage=true), and [Technogym plate-loaded equipment](https://www.technogym.com/en-US/category/plate-loaded/).
 

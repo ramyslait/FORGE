@@ -64,7 +64,7 @@ export function BindingForm({exercise,equipment,existing,onSave}:{exercise:Exerc
    {catalogEquipment.length>0&&<label>Choose a built-in equipment template<select value="" onChange={event=>{
     const family=catalogEquipment.find(item=>item.id===event.target.value);
     if(!family)return;
-    const physical={...family,id:id(),isBuiltin:false};setTemplate(physical);choose(physical);
+    const physical={...family,id:id(),catalogFamilyId:family.id,isBuiltin:false};setTemplate(physical);choose(physical);
    }}><option value="">Choose equipment you have access to</option>{catalogEquipment.map(item=><option key={item.id} value={item.id}>{item.name} · {item.resistanceMechanism}</option>)}</select></label>}
    <button type="button" onClick={()=>setAdding(true)}>Quick-add equipment</button>
    <label>Binding name<input required value={draft.bindingName} onChange={event=>edit('bindingName',event.target.value)}/></label>
@@ -110,6 +110,45 @@ export function ExerciseForm({onSave}:{onSave:()=>void}){
  </form>;
 }
 
+function BulkGymEquipment({equipment}:{equipment:Equipment[]}){
+ const [search,setSearch]=useState('');
+ const [selected,setSelected]=useState<string[]>([]);
+ const [unit,setUnit]=useState<Unit>('kg');
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState('');
+ const available=equipmentLibrary.filter(template=>!equipment.some(item=>item.catalogFamilyId===template.id||item.name===template.name&&item.category===template.category));
+ const query=search.trim().toLowerCase();
+ const visible=available.filter(item=>(item.name+' '+item.resistanceMechanism).toLowerCase().includes(query));
+ return <details className="inner"><summary>Select gym equipment</summary>
+  <div className="stack">
+   <div className="columns"><label>Find gym equipment<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label>
+    <label>Gym load unit<select value={unit} onChange={event=>setUnit(event.target.value as Unit)}><option>kg</option><option>lb</option></select></label></div>
+   <div className="list">{visible.map(item=><label className="check" key={item.id}>
+    <input type="checkbox" checked={selected.includes(item.id)} onChange={event=>{
+     const checked=event.target.checked;
+     setSelected(current=>checked?[...current,item.id]:current.filter(key=>key!==item.id));
+    }}/>{item.name} · {item.resistanceMechanism}
+   </label>)}</div>
+   {!visible.length&&<p className="muted">No matching equipment to add.</p>}
+   <button className="primary" disabled={!selected.length||busy} onClick={async()=>{
+    setBusy(true);setNotice('');
+    try{
+     const choices=available.filter(item=>selected.includes(item.id));
+     await db.transaction('rw',db.equipment,async()=>{
+      const current=await db.equipment.toArray();
+      const additions=choices.filter(template=>!current.some(item=>item.catalogFamilyId===template.id||item.name===template.name&&item.category===template.category));
+      await db.equipment.bulkAdd(additions.map(template=>({...template,id:id(),unit,catalogFamilyId:template.id,isBuiltin:false})));
+      setNotice(additions.length+' equipment templates added to your gym.');
+     });
+     setSelected([]);
+    }catch(error){setNotice((error as Error).message)}
+    finally{setBusy(false)}
+   }}>Add selected equipment ({selected.length})</button>
+   {notice&&<p role="status">{notice}</p>}
+  </div>
+ </details>;
+}
+
 export function Inventory({exercises,equipment,bindings}:{exercises:Exercise[];equipment:Equipment[];bindings:ExerciseMachineBinding[]}){
  const [tab,setTab]=useState<'exercises'|'equipment'>('exercises');
  const [search,setSearch]=useState('');
@@ -126,9 +165,10 @@ export function Inventory({exercises,equipment,bindings}:{exercises:Exercise[];e
   <div className="chips"><button aria-pressed={tab==='exercises'} onClick={()=>{setTab('exercises');setEditor('')}}>Exercises</button><button aria-pressed={tab==='equipment'} onClick={()=>{setTab('equipment');setEditor('')}}>Equipment</button></div>
   <div className="columns"><label>Search {tab}<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label><label>Target muscle<select value={muscle} onChange={event=>setMuscle(event.target.value as MuscleRegion|'')}><option value="">All muscles</option>{muscles.map(item=><option key={item} value={item}>{muscleLabel(item)}</option>)}</select></label></div>
   <label className="check"><input type="checkbox" checked={all} onChange={event=>setAll(event.target.checked)}/>Show all built-in equivalents</label>
+  {tab==='equipment'&&<BulkGymEquipment equipment={equipment}/>}
   {editor==='add-equipment'&&<EquipmentForm onSave={()=>setEditor('')}/>}
   {editor==='add-exercise'&&<ExerciseForm onSave={()=>setEditor('')}/>}
-  <div className="list">{tab==='equipment'?[...equipment,...visibleEquipment].filter(item=>matches(item.name+' '+item.category+' '+item.resistanceMechanism)&&(!muscle||equipmentTargets(item,muscle))).map(item=><details className="list-item" key={item.id}><summary>{item.name}<small>{item.isBuiltin?'Built-in family · '+item.resistanceMechanism:'Your equipment'}</small></summary>{item.notes&&<p>{item.notes}</p>}{editor===item.id?<EquipmentForm equipment={item.isBuiltin?{...item,id:id()}:item} onSave={()=>setEditor('')}/>:<button onClick={()=>setEditor(item.id)}>{item.isBuiltin?'Add to inventory':'Edit equipment'}</button>}</details>):
+  <div className="list">{tab==='equipment'?[...equipment,...visibleEquipment].filter(item=>matches(item.name+' '+item.category+' '+item.resistanceMechanism)&&(!muscle||equipmentTargets(item,muscle))).map(item=><details className="list-item" key={item.id}><summary>{item.name}<small>{item.isBuiltin?'Built-in family · '+item.resistanceMechanism:'Your equipment'}</small></summary>{item.notes&&<p>{item.notes}</p>}{editor===item.id?<EquipmentForm equipment={item.isBuiltin?{...item,id:id(),catalogFamilyId:item.id}:item} onSave={()=>setEditor('')}/>:<button onClick={()=>setEditor(item.id)}>{item.isBuiltin?'Add to inventory':'Edit equipment'}</button>}</details>):
   [...candidateExercises,...visibleLibrary].filter(item=>matches(item.name+' '+item.equipmentType)&&(!muscle||item.primaryMuscles.includes(muscle))).map(exercise=><details className="list-item" key={exercise.id}><summary>{exercise.name}<small>{exercise.isBuiltin?'Built-in · '+exercise.equipmentType:'Your exercise'}</small></summary><p>{exercise.instructions}</p><p className="muted">{exercise.primaryMuscles.map(muscleLabel).join(', ')||exercise.movementPattern}</p>
    {bindings.filter(binding=>binding.exerciseId===exercise.id).map(binding=><div className="inner" key={binding.id}>
     <div className="spread"><div>{binding.bindingName}<small>{binding.configurationConfirmed?'Confirmed':'Configuration not yet confirmed'}</small></div><button onClick={()=>setEditor(binding.id)}>Edit binding</button></div>

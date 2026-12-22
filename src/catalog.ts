@@ -38,7 +38,7 @@ Overhead kettlebell press|Kettlebell|Standing single-arm;Seated single-arm
 Barbell row|Barbell|Bent-over;Pendlay;Underhand;Overhand;Seal
 Dumbbell row|Dumbbell|Single-arm;Chest-supported;Double-arm;Single-arm chest-supported;Incline bench
 Seated cable row|Cable|Wide;Close;Neutral;Single-arm;Underhand|row
-Machine row|Machine|Plate-loaded;Selectorized;Chest-supported;Single-arm;High row
+Machine row|Machine|Plate-loaded;Selectorized;Chest-supported;Single-arm;High row;Standard seated
 T-bar row|Landmine|Landmine;Supported machine;Unilateral landmine
 Inverted row|Bodyweight|Bent-knee;Straight-leg;Feet-elevated;Suspension
 Rear delt fly|Dumbbell|Bent-over dumbbell;Chest-supported dumbbell;Cable;Single-arm cable;Machine
@@ -54,7 +54,7 @@ Prone Y raise|Dumbbell|Incline bench;Bodyweight floor;Single-arm cable
 Lat pulldown|Cable|Wide;Close;Neutral;Reverse;Single-arm;Kneeling|pulldown
 Pull-up|Bodyweight|Pronated;Neutral;Wide;Weighted;Assisted;Mixed grip;Band-assisted;Weight-stack assisted;Scapular
 Chin-up|Bodyweight|Supinated;Weighted;Assisted
-Machine pulldown|Machine|Plate-loaded;Selectorized;Single-arm;High row
+Machine pulldown|Machine|Plate-loaded;Selectorized;Single-arm;High row;Standard
 Straight-arm pulldown|Cable|Straight bar;Rope;Single-arm;Band
 Lat pullover|Machine|Plate-loaded;Weight stack;Dumbbell bench;Cable bench
 `},

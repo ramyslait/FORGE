@@ -1,4 +1,5 @@
 import {db} from './db';
+import {workUnit} from './catalog';
 import {storeProgramExerciseReferences} from './floor-crunch';
 import {bindingHistory,completedWork,isRestricted,type WorkoutState} from './training';
 import {id,muscles,now,windowFor,type Exercise,type ExerciseMachineBinding,type InjuryRecord,type MuscleRegion,type Profile,type Program,type ProgramProposal,type SetRecord,type VolumeTarget,type Window,type WorkoutSession} from './model';
@@ -56,22 +57,25 @@ export function volumeRows(profile:Profile,program:Program|undefined,exercises:E
    completed:primary+secondary,remaining:sum(pending),primary,secondary,frequency,trend};
  });
 }
-export function performance(binding:ExerciseMachineBinding,sets:SetRecord[],sessions:WorkoutSession[]){
+export function performance(binding:ExerciseMachineBinding,sets:SetRecord[],sessions:WorkoutSession[],exercise?:Exercise){
+ const timed=workUnit(exercise)==='seconds';
  const same=bindingHistory(binding,sets);
  const ids=new Set(sessions.filter(session=>session.status==='completed').map(session=>session.id));
  const grouped=new Map<string,SetRecord[]>();
  for(const set of same.filter(set=>completedWork(set)&&ids.has(set.sessionId))){
   const existing=grouped.get(set.sessionId)??[];existing.push(set);grouped.set(set.sessionId,existing);
  }
+ const result=(set:SetRecord)=>timed?set.reps:set.weightMagnitude*(1+set.reps/30);
  const samples=[...grouped].map(([sessionId,work])=>{
-  const best=[...work].sort((a,b)=>b.weightMagnitude*(1+b.reps/30)-a.weightMagnitude*(1+a.reps/30))[0];
-  return {sessionId,best,estimate:best.weightMagnitude*(1+best.reps/30),count:work.length};
+  const best=[...work].sort((a,b)=>result(b)-result(a))[0];
+  return {sessionId,best,estimate:result(best),count:work.length};
  });
  if(samples.length<2)return {state:'Insufficient data',reason:'Complete two workouts with working sets on this binding.',samples,delta:undefined};
  const [latest,previous]=samples;
+ if(timed&&latest.best.weightMagnitude!==previous.best.weightMagnitude)return {state:'Insufficient data',reason:'Complete two holds using the same added load to compare durations.',samples,delta:undefined};
  const delta=previous.estimate>0?(latest.estimate/previous.estimate-1)*100:undefined;
  const state=delta===undefined?'Insufficient data':delta>1?'Improving':delta< -1?'Declining':'Stagnating';
- return {state,reason:delta===undefined?'Two sessions with positive resistance are required.':'Compares the best rep-adjusted working set in the last two sessions on this machine.',samples,delta};
+ return {state,reason:delta===undefined?'Two sessions with positive resistance are required.':timed?'Compares the longest working holds in the last two sessions.':'Compares the best rep-adjusted working set in the last two sessions on this machine.',samples,delta};
 }
 
 type VolumeDiff={kind:'volume';muscle:MuscleRegion;window:Window;before:number;after:number};
@@ -157,7 +161,7 @@ export function investigateVolume(profile:Profile,program:Program,exercises:Exer
   if(profile.musclePriorities[row.muscle]!=='high'||row.target===undefined||row.target<1||row.target>=99)return [];
   const related=exercises.filter(exercise=>exercise.primaryMuscles.includes(row.muscle));
   if(injuries.some(item=>item.status!=='historical'&&item.muscleOrJoint===row.muscle)||related.some(exercise=>isRestricted(exercise,injuries)||sets.some(set=>set.exerciseId===exercise.id&&set.discomfort)))return [];
-  const comparable=bindings.filter(binding=>binding.configurationConfirmed&&related.some(exercise=>exercise.id===binding.exerciseId)).map(binding=>({binding,trend:performance(binding,sets,sessions)}))
+  const comparable=bindings.filter(binding=>binding.configurationConfirmed&&related.some(exercise=>exercise.id===binding.exerciseId)).map(binding=>({binding,trend:performance(binding,sets,sessions,exercises.find(exercise=>exercise.id===binding.exerciseId))}))
    .filter(item=>{
     const [latest,previous,earliest]=item.trend.samples;
     return item.trend.state==='Stagnating'&&earliest?.estimate>0&&Math.abs(previous.estimate/earliest.estimate-1)<=0.01&&Math.abs(latest.estimate/earliest.estimate-1)<=0.01;
@@ -168,7 +172,7 @@ export function investigateVolume(profile:Profile,program:Program,exercises:Exer
    const prescribed=state?.plan.find(item=>item.bindingId===binding.id);
    const attempted=sets.filter(set=>set.sessionId===sessionId&&set.bindingId===binding.id&&completedWork(set));
    if(!state?.effort||state.effort==='harder'||!prescribed||count<prescribed.sets||attempted.some(set=>set.rir<2||set.discomfort))return '';
-   return `${best.timestamp.slice(0,10)} · ${binding.bindingName} · ${count} of ${prescribed.sets} working sets · ${attempted.map(set=>`${set.reps} reps at ${set.rir} RIR`).join(', ')} · effort ${state.effort}`;
+   return `${best.timestamp.slice(0,10)} · ${binding.bindingName} · ${count} of ${prescribed.sets} working sets · ${attempted.map(set=>`${set.reps} ${workUnit(exercises.find(exercise=>exercise.id===set.exerciseId))} at ${set.rir} RIR`).join(', ')} · effort ${state.effort}`;
   }));
   if(evidence.some(entry=>!entry))return [];
   const diff:VolumeDiff={kind:'volume',muscle:row.muscle,window:row.window,before:row.target,after:row.target+1};

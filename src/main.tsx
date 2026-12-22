@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {ArrowRight,CalendarDays,ChartNoAxesCombined,Dumbbell,Flame,House,UserRound} from 'lucide-react';
 import {db} from './db';
+import {workUnit} from './catalog';
 import {floorCrunch,storeProgramExerciseReferences} from './floor-crunch';
 import {generateProgram,nextTemplate,splits,weekdayNames} from './engine';
 import {Inventory} from './inventory';
@@ -110,7 +111,7 @@ function App(){
      {(draft||program)&&<section className="panel stack">
       <div className="spread"><h2>{(draft??program)!.split}</h2><span className="pill">{draft?'Preview':'Version '+program?.version}</span></div>
       <p className="muted">{(draft??program)!.notes.split(' · ').at(-1)}</p>
-      {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{templateName(template)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line" key={item.exerciseId}><span>{nameFor(item.exerciseId)}</span><small>{item.sets} × {item.repRange.join('–')}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
+      {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{templateName(template)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line" key={item.exerciseId}><span>{nameFor(item.exerciseId)}</span><small>{item.sets} × {item.repRange.join('–')} {workUnit(data.exercises.find(exercise=>exercise.id===item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
       {error&&<p className="notice" role="alert">{error}</p>}
       {draft&&<button className="primary" disabled={!draft.sessions.some(template=>template.exercises.length)} onClick={approve}>{program?'Create proposal':'Approve program'}</button>}
      </section>}

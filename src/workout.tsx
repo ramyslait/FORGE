@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {db} from './db';
+import {workUnit} from './catalog';
 import {BindingForm} from './inventory';
 import {Proposals} from './proposals';
 import {id,muscleLabel,now,type Equipment,type Exercise,type ExerciseMachineBinding,type HistoricalWeightNote,type InjuryRecord,type Program,type SetRecord,type Settings,type WorkoutSession,type SessionTemplate,type ProgramProposal} from './model';
@@ -116,7 +117,9 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
  },[exercise.id,exercise.name],[] as HistoricalWeightNote[]);
  const applicable=historical.filter(note=>!note.bindingId||note.bindingId===binding?.id);
  const restricted=isRestricted(exercise,data.injuries);
- const rec=binding?recommendation(binding,plan,workout.id,data.sets,data.sessions,data.programs,restricted,data.equipment.find(item=>item.id===binding.equipmentId)?.maxResistance):undefined;
+ const measure=workUnit(exercise);
+ const timed=measure==='seconds';
+ const rec=binding?recommendation(binding,plan,workout.id,data.sets,data.sessions,data.programs,restricted,data.equipment.find(item=>item.id===binding.equipmentId)?.maxResistance,exercise):undefined;
  const useSet=(record:SetRecord,edit=false)=>{
   setEditing(edit?record:undefined);setWeight(String(record.weightMagnitude));setReps(String(record.reps));setRir(String(record.rir));setKind(record.setType);setDone(record.completed);setNotes(edit?record.notes:'');
   setArea(edit?record.discomfort?.area??'':'');setDescription(edit?record.discomfort?.type??'':'');setDiscomfortNotes(edit?record.discomfort?.notes??'':'');setReport(Boolean(edit&&record.discomfort));
@@ -133,7 +136,7 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
   <p className="muted">{exercise.primaryMuscles.map(muscleLabel).join(' · ')}</p>
   <details><summary>Instructions and warm-up</summary><p>{exercise.instructions}</p>
    <p>Start with a light practice set. {rec?.weight!==undefined?'Ramp with approximately 50% and 75% of the working target if useful.':'Choose comfortable ramp weights while you establish a working load.'}</p>
-   {binding&&<div className="chips">{[0.5,0.75].map(factor=><button key={factor} type="button" onClick={()=>{reset();setKind('warmup');setRir('5');setReps(factor===0.5?'8':'4');if(rec?.weight!==undefined)setWeight(String(Math.round(rec.weight*factor*4)/4))}}>Log {factor===0.5?'first':'second'} ramp set</button>)}</div>}
+   {binding&&!timed&&<div className="chips">{[0.5,0.75].map(factor=><button key={factor} type="button" onClick={()=>{reset();setKind('warmup');setRir('5');setReps(factor===0.5?'8':'4');if(rec?.weight!==undefined)setWeight(String(Math.round(rec.weight*factor*4)/4))}}>Log {factor===0.5?'first':'second'} ramp set</button>)}</div>}
   </details>
   <div className="spread"><div>{binding?.bindingName??'Choose a binding'}<small>{binding?.configurationConfirmed?'Confirmed machine':'Configuration not yet confirmed'}</small></div><button onClick={()=>setBindingEditor(!bindingEditor)}>{bindingEditor?'Close':'Machine options'}</button></div>
   {bindingEditor&&<div className="stack">
@@ -141,14 +144,22 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    {binding&&<details><summary>Confirm or edit current binding</summary><BindingForm exercise={exercise} equipment={data.equipment} existing={binding} onSave={item=>{void replace({...plan,bindingId:item.id},'Use the updated machine configuration for this session.');setBindingEditor(false)}}/></details>}
    <details><summary>Add another binding</summary><BindingForm exercise={exercise} equipment={data.equipment} onSave={item=>{void replace({...plan,bindingId:item.id},'Use a new machine binding for this session.');setBindingEditor(false)}}/></details>
   </div>}
-  {rec&&<div className="inner"><p className="kicker">WORKING TARGET</p><p className="metric">{rec.weight===undefined?'Choose load':rec.weight+' '+binding?.unit} <small>· {plan.repRange.join('–')} reps</small></p><p>{rec.reason}</p><p className="muted">{targetRir}+ reps in reserve · {plan.restSec}s rest from the program</p></div>}
-  <details><summary>Previous performance</summary>{last?<p>{last.weightMagnitude} {last.unit} · {last.reps} reps · {last.rir} RIR · {new Date(last.timestamp).toLocaleDateString()}</p>:<p className="muted">Log a working set on this binding to establish history.</p>}</details>
+  <div className="inner stack" aria-label="Working target">
+   <p className="kicker">WORKING TARGET</p>
+   <div className="columns">
+    <div><small>Recommended load</small><p className="metric">{rec?.weight!==undefined?rec.weight+' '+binding?.unit:rec?.code==='ESTABLISH_BASELINE'?'Start light':'Choose load'}</p></div>
+    <div><small>{timed?'Target hold':'Target reps'}</small><p className="metric">{plan.repRange.join('–')} <small>{measure}</small></p></div>
+   </div>
+   <p>{rec?.reason??'Choose an equipment setup to track load on this exercise.'}</p>
+   <p className="muted">{!timed?targetRir+'+ reps in reserve · ':''}{plan.restSec}s rest from the program</p>
+  </div>
+  <details><summary>Previous performance</summary>{last?<p>{last.weightMagnitude} {last.unit} · {last.reps} {measure}{!timed?' · '+last.rir+' RIR':''} · {new Date(last.timestamp).toLocaleDateString()}</p>:<p className="muted">Log a working set on this binding to establish history.</p>}</details>
   {applicable.length>0&&<details><summary>Historical weights · Reference only</summary>{applicable.map(note=><p key={note.id}>{note.min===note.max?note.min:note.min+'–'+note.max} {note.unit}{note.unit!==binding?.unit?' · Recorded unit differs from this binding':''}</p>)}</details>}
   {binding&&!binding.configurationConfirmed&&!bindingEditor&&<button onClick={()=>setBindingEditor(true)}>Confirm configuration before progressing</button>}
   {binding&&<form className="stack" onSubmit={async event=>{
    event.preventDefault();if(busy)return;setBusy(true);setError('');
    try{
-    if(weight===''&&(kind!=='working'||rec?.weight===undefined)||reps===''||rir==='')throw Error('Enter a load, repetitions, and RIR.');
+    if(weight===''&&(kind!=='working'||rec?.weight===undefined)||reps===''||rir==='')throw Error(timed?'Enter the load and hold duration.':'Enter a load, repetitions, and RIR.');
     if(report&&(!area.trim()||!description.trim()))throw Error('Enter a discomfort area and description, or dismiss the report.');
     const actual=weight===''?rec!.weight!:Number(weight);
     const override=kind==='working'&&rec?.weight!==undefined&&actual!==rec.weight?'Manual override of '+rec.weight+' '+binding.unit+' target.':'';
@@ -157,7 +168,7 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    }catch(error){setError((error as Error).message)}finally{setBusy(false)}
   }}>
    <div className="columns"><label>Set type<select value={kind} onChange={event=>setKind(event.target.value as SetRecord['setType'])}><option>working</option><option>warmup</option><option>drop</option><option>failure</option></select></label><label>Load ({binding.unit})<input type="number" min="0" step="any" inputMode="decimal" value={weight} placeholder={kind==='working'?String(rec?.weight??''):''} onChange={event=>setWeight(event.target.value)}/></label></div>
-   <div className="columns"><label>Reps<input required type="number" min="0" inputMode="numeric" value={reps} onChange={event=>setReps(event.target.value)}/></label><label>RIR<input required type="number" min="0" max="20" inputMode="numeric" value={rir} onChange={event=>setRir(event.target.value)}/></label></div>
+   <div className="columns"><label>{timed?'Hold (seconds)':'Reps'}<input required type="number" min="0" inputMode="numeric" placeholder={plan.repRange.join('–')} value={reps} onChange={event=>setReps(event.target.value)}/></label>{!timed&&<label>RIR<input required type="number" min="0" max="20" inputMode="numeric" value={rir} onChange={event=>setRir(event.target.value)}/></label>}</div>
    <label>Set notes<input value={notes} onChange={event=>setNotes(event.target.value)}/></label>
    <label className="check"><input type="checkbox" checked={done} onChange={event=>setDone(event.target.checked)}/>Completed</label>
    {report&&<div className="inner stack"><label>Area<input required value={area} onChange={event=>setArea(event.target.value)}/></label><label>Discomfort type<input required value={description} onChange={event=>setDescription(event.target.value)}/></label><label>Discomfort notes<input value={discomfortNotes} onChange={event=>setDiscomfortNotes(event.target.value)}/></label><button type="button" onClick={reportMovement}>Flag movement and pause progression</button><button type="button" onClick={()=>setReport(false)}>Dismiss report</button></div>}
@@ -165,7 +176,7 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    <button className="primary" disabled={busy||state.restUntil!==undefined&&!editing}>{editing?'Save set edit':working>=plan.sets?'Add set':'Log set'}</button>
   </form>}
   {error&&<p className="notice" role="alert">{error}</p>}
-  {current.length>0&&<details><summary>Logged sets · {current.length}</summary>{current.map(set=><div className="line spread" key={set.id}><span>{set.setType} · {set.weightMagnitude} {set.unit} × {set.reps} {set.discomfort?'· Discomfort':''}</span><button onClick={()=>useSet(set,true)}>Edit</button>{set.id===current[0].id&&<button onClick={async()=>{try{await db.transaction('rw',[db.sets,db.workoutStates],async()=>{await db.sets.delete(set.id);await db.workoutStates.update(workout.id,{restUntil:undefined})})}catch(error){setError((error as Error).message)}}}>Undo</button>}</div>)}</details>}
+  {current.length>0&&<details><summary>Logged sets · {current.length}</summary>{current.map(set=><div className="line spread" key={set.id}><span>{set.setType} · {set.weightMagnitude} {set.unit} × {set.reps} {measure} {set.discomfort?'· Discomfort':''}</span><button onClick={()=>useSet(set,true)}>Edit</button>{set.id===current[0].id&&<button onClick={async()=>{try{await db.transaction('rw',[db.sets,db.workoutStates],async()=>{await db.sets.delete(set.id);await db.workoutStates.update(workout.id,{restUntil:undefined})})}catch(error){setError((error as Error).message)}}}>Undo</button>}</div>)}</details>}
   <details open={restricted?true:undefined}><summary>Stop or replace this exercise</summary><p className="muted">Stop the exercise if it causes discomfort. Choose a suitable alternative only if you want to continue.</p>{alternatives(exercise,data.exercises,data.bindings,data.injuries).map(candidate=><div className="line spread" key={candidate.binding.id}><div>{candidate.exercise.name}<small>{candidate.reason}</small></div><button onClick={()=>replace({...plan,exerciseId:candidate.exercise.id,bindingId:candidate.binding.id,repRange:candidate.exercise.suggestedRepRange,restSec:candidate.exercise.suggestedRestSec},candidate.reason+' Replaced '+exercise.name+' with '+candidate.exercise.name+'.')}>Use</button></div>)}</details>
   {state.index+1<state.plan.length&&working===0&&<button onClick={async()=>{
    const updated=[...state.plan];[updated[state.index],updated[state.index+1]]=[updated[state.index+1],updated[state.index]];

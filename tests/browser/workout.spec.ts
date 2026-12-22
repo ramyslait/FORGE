@@ -14,12 +14,15 @@ test('log a warm-up and working set, recover offline, and finish',async({page,co
  await page.getByRole('button',{name:'Home',exact:true}).click();
  await page.getByRole('button',{name:'Start workout'}).click();
  await page.getByRole('button',{name:'Continue to exercises'}).click();
- await expect(page.getByText('First session on this machine — establishing baseline.')).toBeVisible();
+ await expect(page.getByText(/First session on this machine — establishing baseline/)).toBeVisible();
+ await expect(page.getByText('Start light',{exact:true})).toBeVisible();
+ await expect(page.getByText('Target reps',{exact:true})).toBeVisible();
  await page.getByText('Instructions and warm-up').click();
  await page.getByRole('button',{name:'Log first ramp set'}).click();
  await page.getByLabel('Load (kg)').fill('5');
  await page.getByRole('button',{name:'Log set'}).click();
  await expect(page.getByText('Logged sets · 1')).toBeVisible();
+ await expect(page.getByText(/latest comfortable warm-up load/)).toBeVisible();
  await expect(page.getByText('0/2 working sets')).toBeVisible();
  await expect(page.getByLabel('Set type')).toHaveValue('working');
  await page.getByLabel('Load (kg)').fill('10');

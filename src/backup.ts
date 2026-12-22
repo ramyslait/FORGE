@@ -74,6 +74,7 @@ function validateRows(data:Rows){
   if(muscles.some(region=>!oneOf('low','normal','high')(priorities[region])))throw Error('Backup contains invalid muscle priorities.');
   validateProfile(profile as unknown as Profile);
  }
+ for(const exercise of data.exercises)if(exercise.measure!==undefined&&exercise.measure!=='seconds')throw Error('Backup contains an invalid exercise measurement.');
  for(const row of data.bindings){
   if(!ref('exercises',row.exerciseId)||((row.equipmentId||row.configurationConfirmed)&&!ref('equipment',row.equipmentId)))throw Error('Backup has a machine binding with a missing exercise or equipment.');
  }
@@ -180,9 +181,9 @@ function csvCell(value:unknown){
 export async function exportCsv(store=db){
  const data=await snapshot(store);
  const columns=['id','sessionId','exerciseId','bindingId','weightMagnitude','unit','recordingMode','reps','rir','setType','completed','discomfort','notes','timestamp'];
- const exerciseNames=new Map(data.exercises.map(row=>[row.id,row.name]));
+ const exerciseRows=new Map(data.exercises.map(row=>[row.id,row]));
  const machineNames=new Map(data.bindings.map(row=>[row.id,row.bindingName]));
- return [columns.concat('exerciseName','bindingName').join(','),...data.sets.map(row=>[
-  ...columns.map(column=>row[column]),exerciseNames.get(String(row.exerciseId)),machineNames.get(String(row.bindingId))
+ return [columns.concat('exerciseName','bindingName','quantityUnit').join(','),...data.sets.map(row=>[
+  ...columns.map(column=>row[column]),exerciseRows.get(String(row.exerciseId))?.name,machineNames.get(String(row.bindingId)),exerciseRows.get(String(row.exerciseId))?.measure??'reps'
  ].map(csvCell).join(','))].join('\r\n');
 }

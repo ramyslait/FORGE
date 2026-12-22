@@ -1,4 +1,5 @@
 import {db} from './db';
+import {workUnit} from './catalog';
 import {floorCrunchBinding} from './floor-crunch';
 import {id,now,type ExerciseMachineBinding,type SetRecord,type WorkoutSession,type SessionTemplate,type Program,type Exercise,type InjuryRecord,type Reason} from './model';
 
@@ -13,15 +14,21 @@ export const completedWork=(set:SetRecord)=>set.completed&&set.setType==='workin
 export function bindingHistory(binding:ExerciseMachineBinding,records:SetRecord[]){
  return records.filter(set=>set.bindingId===binding.id&&set.exerciseId===binding.exerciseId&&set.unit===binding.unit&&set.recordingMode===binding.recordingMode).sort((a,b)=>b.timestamp.localeCompare(a.timestamp));
 }
-export function recommendation(binding:ExerciseMachineBinding,plan:Prescription,workoutId:string,records:SetRecord[],sessions:WorkoutSession[],programs:Program[],restricted:boolean,max?:number):Reason&{weight?:number}{
+export function recommendation(binding:ExerciseMachineBinding,plan:Prescription,workoutId:string,records:SetRecord[],sessions:WorkoutSession[],programs:Program[],restricted:boolean,max?:number,exercise?:Exercise):Reason&{weight?:number}{
  const history=bindingHistory(binding,records);
  const current=history.filter(set=>set.sessionId===workoutId&&completedWork(set));
  const previous=history.filter(set=>set.sessionId!==workoutId&&completedWork(set));
  const baseline=current[0]??previous[0];
  if(restricted||history.some(set=>set.discomfort))return {code:'DISCOMFORT',reason:'Progression is paused because this movement has a restriction or reported discomfort.'};
  if(!binding.configurationConfirmed)return {code:'UNCONFIRMED',reason:'Configuration not yet confirmed. Choose a load manually.'};
- if(!baseline&&binding.id===floorCrunchBinding.id)return {code:'ESTABLISH_BASELINE',weight:0,reason:'Start with bodyweight to establish your floor-crunch baseline. Load records added resistance.'};
- if(!baseline)return {code:'ESTABLISH_BASELINE',reason:'First session on this machine — establishing baseline.'};
+ const unweighted=exercise?.equipmentType==='Bodyweight'&&!/weighted|assisted/i.test(exercise.name);
+ if(!baseline&&(binding.id===floorCrunchBinding.id||unweighted))return {code:'ESTABLISH_BASELINE',weight:0,reason:'Start with bodyweight. Load records any added resistance.'};
+ if(!baseline){
+  const warmup=history.find(set=>set.sessionId===workoutId&&set.completed&&set.setType==='warmup'&&set.rir>=targetRir);
+  if(warmup)return {code:'FIRST_SET_WARMUP',weight:warmup.weightMagnitude,reason:'Try your latest comfortable warm-up load for the first working set. Adjust it if needed.'};
+  return {code:'ESTABLISH_BASELINE',reason:'First session on this machine — establishing baseline. Start with a light warm-up load and log your first working set.'};
+ }
+ if(workUnit(exercise)==='seconds')return {code:'TIMED_HOLD',weight:baseline.weightMagnitude,reason:'Reuse your recorded load and aim for the planned hold duration.'};
  if(current.length)return {code:'NEXT_SET',weight:baseline.weightMagnitude,reason:'Reuse your last working load in this session. Adjust it if needed.'};
  if(previous.length<2)return {code:'ONE_REAL_SET',weight:baseline.weightMagnitude,reason:'This binding has one working set. Repeat the recorded load to build a baseline.'};
  const lastSession=sessions.find(session=>session.id===baseline.sessionId);

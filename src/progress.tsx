@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {db} from './db';
+import {workUnit} from './catalog';
 import {coefficients,performance,sessionSignals,volumeRows,volumeWindow,windowLabel} from './adaptation';
 import {MuscleMap} from './muscle-map';
 import {Photos} from './photos';
@@ -69,7 +70,7 @@ export function Progress({data,profile,program,includeFailure,onFailure}:{data:P
  const durations=sessions.flatMap(session=>session.endedAt&&Date.parse(session.endedAt)>=Date.parse(session.startedAt)?[(Date.parse(session.endedAt)-Date.parse(session.startedAt))/60_000]:[]);
  const rows=volumeRows(profile,program,data.exercises,data.sets,data.sessions,data.targets,data.workoutStates,new Date(),includeFailure);
  const row=rows.find(item=>item.muscle===muscle)!;
- const trends=data.bindings.filter(binding=>binding.configurationConfirmed&&byExercise.get(binding.exerciseId)?.movementPattern!=='Conditioning').map(binding=>({binding,trend:performance(binding,records,sessions)}));
+ const trends=data.bindings.filter(binding=>binding.configurationConfirmed&&byExercise.get(binding.exerciseId)?.movementPattern!=='Conditioning').map(binding=>({binding,trend:performance(binding,records,sessions,byExercise.get(binding.exerciseId))}));
  const ranked=trends.filter(item=>item.trend.delta!==undefined).sort((a,b)=>b.trend.delta!-a.trend.delta!);
  const mostImproved=ranked.find(item=>item.trend.state==='Improving');
  const stagnant=ranked.filter(item=>item.trend.state==='Stagnating');
@@ -100,16 +101,17 @@ export function Progress({data,profile,program,includeFailure,onFailure}:{data:P
   </section>
   <VolumeDetails row={row} side={side} setSide={setSide} select={select} rows={rows} priority={profile.musclePriorities[muscle]} exerciseStats={exerciseStats}/>
   <section className="panel stack"><h2>Machine performance</h2>
-   <p className="muted">Strength trends compare rep-adjusted sets from the same confirmed binding in the selected range.</p>
+   <p className="muted">Performance compares rep-adjusted sets or timed holds on the same confirmed binding in the selected range.</p>
    {mostImproved?<p>Most improved · {mostImproved.binding.bindingName} · +{format(mostImproved.trend.delta!)}%</p>:<p className="muted">Most improved · Two comparable sessions on one machine and a gain above 1% are needed.</p>}
    {stagnant.length?<p>Stagnating · {stagnant.map(item=>item.binding.bindingName).join(', ')}</p>:<p className="muted">Stagnation · Two comparable sessions within 1% are needed.</p>}
    <details><summary>{muscleLabel(muscle)} performance</summary>
-   {focused.length?focused.map(({binding,trend})=><div className="line" key={binding.id}><strong>{binding.bindingName} · {trend.state}</strong><p className="muted">{trend.reason}</p>{trend.samples[0]&&<p>Latest best · {trend.samples[0].best.weightMagnitude} {binding.unit} × {trend.samples[0].best.reps}</p>}</div>):<p className="muted">Add a confirmed binding for a contributing exercise and log two workouts.</p>}
+   {focused.length?focused.map(({binding,trend})=><div className="line" key={binding.id}><strong>{binding.bindingName} · {trend.state}</strong><p className="muted">{trend.reason}</p>{trend.samples[0]&&<p>Latest best · {trend.samples[0].best.weightMagnitude} {binding.unit} × {trend.samples[0].best.reps} {workUnit(byExercise.get(binding.exerciseId))}</p>}</div>):<p className="muted">Add a confirmed binding for a contributing exercise and log two workouts.</p>}
    </details>
    <details><summary>Personal records</summary>
     {ranked.length?ranked.map(({binding,trend})=>{
-     const peak=[...trend.samples].sort((a,b)=>b.best.weightMagnitude-a.best.weightMagnitude||b.best.reps-a.best.reps)[0].best;
-     return <p className="line" key={binding.id}>{binding.bindingName} · {peak.weightMagnitude} {binding.unit} × {peak.reps} · {new Date(peak.timestamp).toLocaleDateString()}</p>;
+     const measure=workUnit(byExercise.get(binding.exerciseId));
+     const peak=[...trend.samples].sort((a,b)=>measure==='seconds'?b.best.reps-a.best.reps:b.best.weightMagnitude-a.best.weightMagnitude||b.best.reps-a.best.reps)[0].best;
+     return <p className="line" key={binding.id}>{binding.bindingName} · {peak.weightMagnitude} {binding.unit} × {peak.reps} {measure} · {new Date(peak.timestamp).toLocaleDateString()}</p>;
     }):<p className="muted">Two sessions with working sets on a confirmed machine are required.</p>}
    </details>
    <label className="check"><input type="checkbox" checked={includeFailure} onChange={event=>onFailure(event.target.checked)}/>Include completed failure sets in muscle volume</label>

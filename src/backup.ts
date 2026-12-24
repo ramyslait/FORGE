@@ -1,6 +1,7 @@
 import {db,validateProfile} from './db';
 import {muscles,now,type Profile} from './model';
 import type {InventorySeed} from './seed';
+import {splits} from './splits';
 
 export const tables=['profiles','injuries','equipment','exercises','bindings','historicalNotes','programs','sessions','sets','volumeTargets','proposals','photos','settings','workoutStates','bodyweights','trainingPreferences'] as const;
 type TableName=typeof tables[number];
@@ -54,7 +55,7 @@ const recordFields:Record<TableName,Record<string,(value:unknown)=>boolean>>={
  exercises:{name:string,primaryMuscles:value=>Array.isArray(value)&&value.every(muscle),secondaryMuscles:value=>Array.isArray(value)&&value.every(item=>object(item)&&muscle(item.muscle)&&nonnegative(item.coefficient)&&Number(item.coefficient)<=1),movementPattern:string,equipmentType:string,instructions:string,suggestedRepRange:value=>Array.isArray(value)&&value.length===2&&value.every(positive)&&value[0]<=value[1],suggestedRestSec:nonnegative,limitations:list,difficulty,isBuiltin:boolean},
  bindings:{exerciseId:string,equipmentId:string,bindingName:string,configurationConfirmed:boolean,unit,recordingMode,weightIncrement:nonnegative,notes:string},
  historicalNotes:{exerciseId:string,unit,min:nonnegative,max:nonnegative,source:oneOf('imported','manual'),confidence:oneOf('range-only','exact')},
- programs:{version:positive,split:oneOf('Full Body','Upper/Lower','PPL','Body Part','Custom'),sessions:Array.isArray,approvalState:oneOf('draft','approved','archived'),createdAt:date,notes:string},
+ programs:{version:positive,split:oneOf(...splits,'Custom'),sessions:Array.isArray,approvalState:oneOf('draft','approved','archived'),createdAt:date,notes:string},
  sessions:{programId:string,startedAt:date,status:oneOf('active','completed','abandoned'),notes:string},
  sets:{sessionId:string,exerciseId:string,bindingId:string,weightMagnitude:nonnegative,unit,recordingMode,reps:nonnegative,rir:nonnegative,setType:oneOf('working','warmup','drop','failure'),completed:boolean,notes:string,timestamp:date},
  volumeTargets:{muscle,window,targetSets:nonnegative,computedFrom:string,createdAt:date},
@@ -87,7 +88,8 @@ function validateRows(data:Rows){
    positive(item.sets)&&Number.isInteger(item.sets)&&Array.isArray(item.repRange)&&item.repRange.length===2&&item.repRange.every(positive)&&item.repRange[0]<=item.repRange[1]&&nonnegative(item.restSec)&&nonnegative(item.order));
  }
  function validProgram(program:unknown){
-  return object(program)&&Array.isArray(program.sessions)&&program.sessions.every(template=>object(template)&&typeof template.id==='string'&&validPlan(template.exercises)&&
+  return object(program)&&oneOf(...splits,'Custom')(program.split)&&Array.isArray(program.sessions)&&program.sessions.every(template=>object(template)&&typeof template.id==='string'&&validPlan(template.exercises)&&
+   (template.focus===undefined||string(template.focus))&&
    (template.weekday===undefined||Number.isInteger(template.weekday)&&Number(template.weekday)>=0&&Number(template.weekday)<=6)&&
    (template.rotationSlot===undefined||Number.isInteger(template.rotationSlot)&&Number(template.rotationSlot)>=0));
  }

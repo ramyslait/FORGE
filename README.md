@@ -12,6 +12,14 @@ Equipment templates distinguish pin-selected weight stacks, plate-loaded machine
 
 Catalog references include the [StrengthLog exercise directory](https://www.strengthlog.com/exercise-directory/), [cable crunch](https://www.strengthlog.com/cable-crunch/), [plank](https://www.strengthlog.com/plank/), [Hammer Strength equipment catalog](https://www.lifefitness.com/en-us/brands/hammer-strength), [Iso-Lateral manuals](https://resources.lifefitness.com/hub/life-fitness/en-US/1000419-0001-xd_32ce9968be620066-6b5ac64-1817a3e5ec1--7f3d.ditamap?onepage=true), and [Technogym plate-loaded equipment](https://www.technogym.com/en-US/category/plate-loaded/).
 
+## Training splits and daily choice
+
+Under **Program → Plan**, choose a split and preview the sessions. The split list groups options by minimum training days per week. The schedule link opens your training preferences. FORGE adapts the day structure to your equipment, experience, and priorities. PHUL and PHAT use shorter rep ranges and longer rests on the first two eligible strength movements for intermediate and advanced lifters.
+
+**Home** and **Workout** recommend a session. Use **Choose another workout** to preview and select any other session in the current plan. The next recommendation favors today's scheduled session, then the least recently completed rotation session. A fixed session completed early counts for the current Monday–Sunday week.
+
+Split references include [common training splits](https://www.strengthlog.com/training-frequency/), [body-part pairings](https://cdn.muscleandstrength.com/articles/the-ultimate-muscle-building-split-reference-guide.html), [Torso/Limbs](https://www.chrisadamspersonaltraining.com/torso/limbs-split), [Arnold](https://barbend.com/arnold-schwarzenegger-workout-split/), [Upper/Lower with PPL](https://www.strengthlog.com/strengthlogs-5-day-workout-split/), [PHUL](https://www.muscleandstrength.com/workouts/phul-workout), and [PHAT](https://barbend.com/phat-training/).
+
 ## Local build
 
 Run `npm ci`, `npm test`, and `npm run build` with Node.js 22. The static build is in `dist/`. Run `npm run preview` to serve the production service worker and manifest at `http://localhost:4173/`.

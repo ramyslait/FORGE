@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {proposalDiff,queueProposal,resolveProposal,visibleProposals,windowLabel,type volumeRows} from './adaptation';
 import {weekdayNames} from './engine';
+import {sessionName} from './splits';
 import {exerciseLibrary,workUnit} from './catalog';
 import {BindingForm} from './inventory';
 import {db} from './db';
@@ -122,7 +123,7 @@ export async function proposeGeneratedProgram(before:Program,after:Program,setup
 
 function ProgramSnapshot({title,program,exercises,bindings}:{title:string;program:Program}&Catalog){
  return <details className="inner"><summary>{title} · {program.split} · {program.sessions.length} sessions</summary>
-  {program.sessions.map((template,index)=><div key={template.id} className="line"><strong>{template.weekday===undefined?'Rotation '+((template.rotationSlot??index)+1):weekdayNames[template.weekday]}</strong>
+  {program.sessions.map(template=><div key={template.id} className="line"><strong>{sessionName(template,program)}</strong>
    <ol>{template.exercises.map((item,i)=><li key={i}>{exercises.find(exercise=>exercise.id===item.exerciseId)?.name??'Exercise unavailable'} · {bindings.find(binding=>binding.id===item.bindingId)?.bindingName??'Unbound'} · {item.sets} × {item.repRange.join('–')} {workUnit(exercises.find(exercise=>exercise.id===item.exerciseId))} · {item.restSec}s</li>)}</ol>
   </div>)}
  </details>;

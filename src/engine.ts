@@ -1,12 +1,8 @@
 import {floorCrunch,floorCrunchBinding} from './floor-crunch';
 import {id,muscles,muscleLabel,now,type Exercise,type ExerciseMachineBinding,type InjuryRecord,type Profile,type Program,type Split,type WorkoutSession,type SetRecord} from './model';
 
-export const splits=['Full Body','Upper/Lower','PPL','Body Part'] as const;
-export const weekdayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-const push=['Horizontal push','Vertical push','Triceps'];
-const pull=['Horizontal pull','Vertical pull','Biceps','Grip'];
-const legs=['Knee dominant','Hip dominant','Calf','Hip adduction','Hip abduction'];
-const partGroups=[['Horizontal push'],['Horizontal pull','Vertical pull'],legs,['Triceps','Biceps','Grip'],['Vertical push','Core']];
+import {splitDays} from './splits';
+export {splits,weekdayNames} from './splits';
 const experienceRank={beginner:0,intermediate:1,advanced:2};
 
 export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,exercises:Exercise[],bindings:ExerciseMachineBinding[],injuries:InjuryRecord[],sessions:WorkoutSession[]=[],records:SetRecord[]=[]):Program {
@@ -17,7 +13,7 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
  const confirmed=(exercise:Exercise)=>exercise===floorCrunch||bindings.some(binding=>binding.exerciseId===exercise.id&&binding.configurationConfirmed);
  const useFloorCrunch=profile.musclePriorities.abs==='high'&&eligible(floorCrunch)&&!allowed.some(exercise=>exercise.primaryMuscles.includes('abs')&&confirmed(exercise));
  const priorityChoices=useFloorCrunch?[...allowed,floorCrunch]:allowed;
- const groups=split==='PPL'?[push,pull,legs]:split==='Upper/Lower'?[[...push,...pull],legs]:split==='Body Part'?partGroups:[['Knee dominant','Horizontal push','Horizontal pull','Hip dominant','Vertical pull','Core','Calf','Biceps','Triceps','Vertical push','Grip','Hip adduction','Hip abduction']];
+ const days=splitDays[split];
  const weekdays=profile.availabilityMode==='variable'?[]:[...profile.fixedWeekdays??[]].sort((a,b)=>(a+6)%7-(b+6)%7);
  const recent=sessions.filter(session=>session.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt)).slice(0,2);
  const recentIds=new Set(recent.map(session=>session.id));
@@ -41,7 +37,7 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
  };
  const rank=(a:Exercise,b:Exercise)=>score(b)-score(a)||Number(hasHistory(b))-Number(hasHistory(a))||Number(isGymMatch(b))-Number(isGymMatch(a))||a.id.localeCompare(b.id);
  const selections=Array.from({length:profile.daysPerWeek},(_,slot)=>{
-  const patterns=groups[slot%groups.length];
+  const patterns=days[slot%days.length].patterns;
   const ranked=allowed.filter(exercise=>!patterns.length||patterns.includes(exercise.movementPattern)).sort(rank);
   const distinct=patterns.flatMap(pattern=>{const options=ranked.filter(item=>item.movementPattern===pattern);return options.length?[options[slot%options.length]]:[]});
   const used=new Set(distinct.map(equipmentSlot));
@@ -61,7 +57,8 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   if(!candidate)return false;
   const existingSlots=selections.flatMap((selected,index)=>selected.some(exercise=>exercise.primaryMuscles.includes(muscle))?[index]:[]);
   const spacing=(slot:number)=>existingSlots.length?Math.min(...existingSlots.map(index=>Math.abs(slot-index))):0;
-  const available=selections.map((selected,slot)=>({selected,slot})).filter(({selected})=>!selected.some(exercise=>exercise.primaryMuscles.includes(muscle)));
+  const available=selections.map((selected,slot)=>({selected,slot})).filter(({selected,slot})=>
+   (selected.length||split==='Full Body')&&!selected.some(exercise=>exercise.primaryMuscles.includes(muscle)));
   available.sort((a,b)=>spacing(b.slot)-spacing(a.slot)||a.selected.length-b.selected.length||a.slot-b.slot);
   for(const {selected} of available){
    if(selected.length<5){selected.push(candidate);return true}
@@ -80,20 +77,31 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
  const priorityNote=missed.length?' No direct work could be scheduled for '+missed.map(muscleLabel).join(', ')+'.':'';
  const floorNote=useFloorCrunch&&selections.some(selected=>selected.includes(floorCrunch))?' Floor crunch provides direct abs work with no equipment.':'';
  const templates=selections.map((selected,slot)=>{
-  return {id:id(),weekday:weekdays[slot],rotationSlot:weekdays[slot]===undefined?slot-weekdays.length:undefined,
-   exercises:selected.map((exercise,order)=>({exerciseId:exercise.id,bindingId:exercise===floorCrunch?floorCrunchBinding.id:byExercise.get(exercise.id)?.id,sets,repRange:exercise.suggestedRepRange,restSec:exercise.suggestedRestSec,order}))};
+  const day=days[slot%days.length];
+  return {id:id(),focus:day.name,weekday:weekdays[slot],rotationSlot:weekdays[slot]===undefined?slot-weekdays.length:undefined,
+   exercises:selected.map((exercise,order)=>{
+    const strength=day.strength&&profile.experience!=='beginner'&&order<2&&['Horizontal push','Horizontal pull','Knee dominant','Hip dominant'].includes(exercise.movementPattern)&&exercise.measure!=='seconds';
+    return {exerciseId:exercise.id,bindingId:exercise===floorCrunch?floorCrunchBinding.id:byExercise.get(exercise.id)?.id,sets,repRange:strength?[5,8] as [number,number]:exercise.suggestedRepRange,restSec:strength?Math.max(120,exercise.suggestedRestSec):exercise.suggestedRestSec,order};
+   })};
  });
  return {id:id(),version:1,split,sessions:templates,approvalState:'draft',createdAt:now(),notes:'PLAN_GENERATED · '+split+' across '+profile.daysPerWeek+' days using available bindings, your experience, goal, muscle priorities and movement restrictions. '+(hardSessions.size>=2?'Two recent sessions included working sets at 0 RIR. ':'')+sets+' working sets per movement.'+floorNote+priorityNote};
 }
 export function nextTemplate(program:Program,sessions:WorkoutSession[],date=new Date()){
  const completed=sessions.filter(session=>session.programId===program.id&&session.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
  const available=program.sessions.filter(template=>template.exercises.length);
- const pinned=available.find(template=>template.weekday===date.getDay());
- if(pinned&&!completed.some(session=>session.templateId===pinned.id&&new Date(session.startedAt).toDateString()===date.toDateString()))return pinned;
+ const weekStart=new Date(date);
+ weekStart.setHours(0,0,0,0);
+ weekStart.setDate(weekStart.getDate()-(date.getDay()+6)%7);
+ const doneThisWeek=new Set(completed.filter(session=>new Date(session.startedAt)>=weekStart&&new Date(session.startedAt)<=date).map(session=>session.templateId));
+ const pinned=available.find(template=>template.weekday===date.getDay()&&!doneThisWeek.has(template.id));
+ if(pinned)return pinned;
  const rotation=available.filter(template=>template.rotationSlot!==undefined).sort((a,b)=>a.rotationSlot!-b.rotationSlot!);
  if(rotation.length){
-  const last=completed.find(session=>rotation.some(template=>template.id===session.templateId));
-  return rotation[(rotation.findIndex(template=>template.id===last?.templateId)+1)%rotation.length];
+  // Keep skipped days in the queue when a different session is chosen.
+  const lastDone=(id:string)=>completed.find(session=>session.templateId===id)?.startedAt??'';
+  return rotation.sort((a,b)=>lastDone(a.id).localeCompare(lastDone(b.id)))[0];
  }
- return [...available].sort((a,b)=>((a.weekday!-date.getDay()+6)%7)-((b.weekday!-date.getDay()+6)%7))[0];
+ const upcoming=available.filter(template=>!doneThisWeek.has(template.id));
+ const candidates=upcoming.length?upcoming:available;
+ return [...candidates].sort((a,b)=>((a.weekday!-date.getDay()+6)%7)-((b.weekday!-date.getDay()+6)%7))[0];
 }

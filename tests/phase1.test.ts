@@ -5,6 +5,7 @@ import Dexie from 'dexie';
 import {schema,ForgeDB,saveProfile} from '../src/db';
 import {equipmentLibrary,exerciseLibrary} from '../src/catalog';
 import {generateProgram,nextTemplate,splits} from '../src/engine';
+import {splitDays} from '../src/splits';
 import {floorCrunch,floorCrunchBinding} from '../src/floor-crunch';
 import {muscles,windowFor,type Profile,type WorkoutSession} from '../src/model';
 import {variantOptions,variants} from '../src/seed';
@@ -38,12 +39,14 @@ test('catalog counts, unique keys, coefficients, and required variant families',
  }
 });
 
-test('four splits generate eligible plans and mixed schedules pin selected weekdays',()=>{
+test('built-in splits generate eligible plans and mixed schedules pin selected weekdays',()=>{
  for(const split of splits){
-  const plan=generateProgram(profile,split,seed.exercises,seed.bindings,[]);
+  const daysPerWeek=Math.max(3,splitDays[split].length);
+  const plan=generateProgram({...profile,daysPerWeek},split,seed.exercises,seed.bindings,[]);
   assert.equal(plan.approvalState,'draft');
-  assert.equal(plan.sessions.length,3);
-  assert.ok(plan.sessions.every(session=>session.exercises.length));
+  assert.equal(plan.sessions.length,daysPerWeek);
+  assert.ok(plan.sessions.every(session=>session.exercises.length),split);
+  assert.deepEqual(plan.sessions.map(session=>session.focus),Array.from({length:daysPerWeek},(_,i)=>splitDays[split][i%splitDays[split].length].name));
  }
  const mixed={...profile,availabilityMode:'mixed' as const,fixedWeekdays:[1,4]};
  const plan=generateProgram(mixed,'Full Body',seed.exercises,seed.bindings,[]);
@@ -55,6 +58,23 @@ test('four splits generate eligible plans and mixed schedules pin selected weekd
  const rolling=generateProgram(profile,'Full Body',seed.exercises,seed.bindings,[]);
  const last:WorkoutSession={id:'last',status:'completed',programId:rolling.id,templateId:rolling.sessions[0].id,startedAt:'2026-03-02T17:00:00Z',notes:''};
  assert.equal(nextTemplate(rolling,[last])?.id,rolling.sessions[1].id);
+ const alternative={...last,templateId:rolling.sessions[1].id};
+ assert.equal(nextTemplate(rolling,[alternative])?.id,rolling.sessions[0].id);
+ const early={...last,programId:plan.id,templateId:plan.sessions[1].id,startedAt:new Date(2026,2,2,10).toISOString()};
+ assert.equal(nextTemplate(plan,[early],new Date(2026,2,5))?.id,plan.sessions[2].id);
+ assert.equal(nextTemplate(plan,[early],new Date(2026,2,12))?.id,plan.sessions[1].id);
+});
+
+test('strength and size days use distinct targets without overriding beginner prescriptions',()=>{
+ for(const split of ['PHUL','PHAT'] as const){
+  const daysPerWeek=splitDays[split].length;
+  const plan=generateProgram({...profile,daysPerWeek,experience:'intermediate'},split,seed.exercises,seed.bindings,[]);
+  assert.deepEqual(plan.sessions[0].exercises[0].repRange,[5,8]);
+  assert.equal(plan.sessions[0].exercises[0].restSec,120);
+  assert.deepEqual(plan.sessions[2].exercises[0].repRange,[8,12]);
+  const beginner=generateProgram({...profile,daysPerWeek},split,seed.exercises,seed.bindings,[]);
+  assert.deepEqual(beginner.sessions[0].exercises[0].repRange,[8,12]);
+ }
 });
 
 test('high abs priority gets direct work on two days with each split and respects restrictions',()=>{

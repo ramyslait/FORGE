@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
-import {ArrowRight,Timer} from 'lucide-react';
+import {ArrowRight,Check,Timer} from 'lucide-react';
+import {sessionName} from './splits';
 import {db} from './db';
 import {workUnit} from './catalog';
 import {BindingForm} from './inventory';
@@ -9,7 +10,46 @@ import {id,muscleLabel,now,type Equipment,type Exercise,type ExerciseMachineBind
 import {alternatives,bindingHistory,completedWork,finishWorkout,isRestricted,recommendation,saveSet,startWorkout,targetRir,type Effort,type Prescription,type WorkoutState} from './training';
 
 type Data={equipment:Equipment[];exercises:Exercise[];bindings:ExerciseMachineBinding[];injuries:InjuryRecord[];programs:Program[];sets:SetRecord[];sessions:WorkoutSession[];settings?:Settings;proposals:ProgramProposal[]};
-export function Workout({data,program,next,onProgram}:{data:Data;program?:Program;next?:SessionTemplate;onProgram:()=>void}){
+interface WorkoutChoice {
+ data:Data;
+ program:Program;
+ next:SessionTemplate;
+ selectedId?:string;
+ onChoose:(id:string)=>void;
+}
+export function WorkoutPicker({data,program,next,selectedId,onChoose,onStart}:WorkoutChoice&{onStart:(session:SessionTemplate)=>void}){
+ const [open,setOpen]=useState(false);
+ const choices=program.sessions.filter(item=>item.exercises.length);
+ const selected=choices.find(item=>item.id===selectedId)??next;
+ const names=(session:SessionTemplate)=>session.exercises.map(item=>data.exercises.find(exercise=>exercise.id===item.exerciseId)?.name??item.exerciseId);
+ return <>
+  <div>
+   <p className="eyebrow">{selected===next?'Recommended workout':'Your choice'}</p>
+   <h2>{sessionName(selected,program)}</h2>
+   <p className="muted">{program.split} · {selected.exercises.length} exercises</p>
+  </div>
+  <button className="primary spread" onClick={()=>onStart(selected)}>Start workout<ArrowRight size={19}/></button>
+  {choices.length>1&&<details className="home-exercises" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
+   <summary>Choose another workout</summary>
+   <div className="stack workout-choices">
+    {choices.map(item=><button className="spread" key={item.id} aria-pressed={item===selected} onClick={()=>{
+     onChoose(item.id);
+     setOpen(false);
+     window.scrollTo(0,0);
+    }}>
+     <span>{sessionName(item,program)}{item===next&&<small className="block">Recommended</small>}
+      <small className="block">{names(item).join(' · ')}</small>
+     </span>
+     {item===selected&&<Check size={18}/>}
+    </button>)}
+   </div>
+  </details>}
+  <details className="home-exercises" key={selected.id}><summary>Workout exercises</summary>
+   <ol>{names(selected).map((name,index)=><li key={index}>{name}<small>{selected.exercises[index].sets} sets</small></li>)}</ol>
+  </details>
+ </>;
+}
+export function Workout({data,program,next,onProgram,selectedId,onChoose}:Omit<WorkoutChoice,'program'|'next'>&{program?:Program;next?:SessionTemplate;onProgram:()=>void}){
  const active=data.sessions.find(session=>session.status==='active');
  const [summary,setSummary]=useState('');
  const [error,setError]=useState('');
@@ -19,8 +59,7 @@ export function Workout({data,program,next,onProgram}:{data:Data;program?:Progra
  return <><section className="intro"><h1>Workout</h1></section>
   {summary&&<section className="panel stack"><h2>Session saved</h2><p>{summary}</p></section>}
   <section className="hero stack">
-   <h2>{next?'Ready to train?':'Choose a program'}</h2>
-   {next&&program?<><p>{program.split} · {next.exercises.length} exercises</p><button className="primary" onClick={()=>{setSummary('');startWorkout(program,next).catch(error=>setError(error.message))}}>Start workout</button></>:<button onClick={onProgram}>View program</button>}
+   {next&&program?<WorkoutPicker data={data} program={program} next={next} selectedId={selectedId} onChoose={onChoose} onStart={session=>{setSummary('');startWorkout(program,session).catch(error=>setError(error.message))}}/>:<><h2>Choose a program</h2><button onClick={onProgram}>View program</button></>}
    {error&&<p className="notice" role="alert">{error}</p>}
   </section>
   <Proposals {...data}/>

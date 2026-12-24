@@ -6,16 +6,17 @@ import {navigation,sections,SectionNav,useNavigation} from './navigation';
 import {db} from './db';
 import {workUnit} from './catalog';
 import {floorCrunch,storeProgramExerciseReferences} from './floor-crunch';
-import {nextTemplate,splits,weekdayNames} from './engine';
+import {nextTemplate} from './engine';
+import {sessionName,splitDays,splits} from './splits';
 import {previewGymPlan,storeGymSetups,type GymPlanPreview} from './gym-planning';
 import {Inventory} from './inventory';
 import {ProfileForm} from './profile';
 import {PwaStatus} from './pwa';
-import {Workout} from './workout';
+import {Workout,WorkoutPicker} from './workout';
 import {recoverSessions,startWorkout} from './training';
 import {investigateVolume,queueProposal,visibleProposals} from './adaptation';
 import {CustomProgram,Proposals,RecentChanges,proposeGeneratedProgram} from './proposals';
-import {windowFor,type SessionTemplate} from './model';
+import {windowFor} from './model';
 import {Progress} from './progress';
 import {EngineKnowledge} from './engine-knowledge';
 import {BackupReminder,DataPanel} from './data-panel';
@@ -24,6 +25,7 @@ import './styles.css';
 function App(){
  const {route:{page,section},go}=useNavigation();
  const [selectedSplit,setSplit]=useState<typeof splits[number]>();
+ const [selectedId,setSelectedId]=useState<string>();
  const [showGenerator,setShowGenerator]=useState(false);
  const [preview,setDraft]=useState<GymPlanPreview>();
  const [excludedGear,setExcludedGear]=useState<string[]>([]);
@@ -47,9 +49,12 @@ function App(){
  },[]);
  const reset=()=>{setDraft(undefined);setExcludedGear([]);setSplit(undefined);setShowGenerator(false);setError('');go('Home')};
  const active=data?.sessions.find(session=>session.status==='active');
+ useEffect(()=>{if(active)setSelectedId(undefined)},[active?.id]);
  const profile=data?.profile;
  const program=data?.programs.find(item=>item.approvalState==='approved');
- const split=selectedSplit??(program&&program.split!=='Custom'?program.split:'Full Body');
+ const activeTemplate=program&&program.id===active?.programId?program.sessions.find(item=>item.id===active.templateId):undefined;
+ const preferred=selectedSplit??(program&&program.split!=='Custom'?program.split:'Full Body');
+ const split=profile&&splitDays[preferred].length<=profile.daysPerWeek?preferred:'Full Body';
  const next=program&&nextTemplate(program,data?.sessions??[]);
  const pending=data?visibleProposals(data.proposals):[];
  const latest=data?.sessions.filter(item=>item.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
@@ -62,7 +67,6 @@ function App(){
  const windowLabel=profile&&windowFor(profile)==='trailing-7d'?'Trailing 7 days':'Calendar week';
  const exerciseFor=(exerciseId:string)=>data?.exercises.find(exercise=>exercise.id===exerciseId)??preview?.setups.find(setup=>setup.exercise.id===exerciseId)?.exercise??(exerciseId===floorCrunch.id?floorCrunch:undefined);
  const nameFor=(exerciseId:string)=>exerciseFor(exerciseId)?.name??exerciseId;
- const templateName=(template:SessionTemplate)=>template.weekday===undefined?'Rotation '+((template.rotationSlot??0)+1):weekdayNames[template.weekday];
  const approve=async()=>{
   if(!draft||draft.sessions.some(template=>!template.exercises.length))return;
   setError('');
@@ -99,14 +103,17 @@ function App(){
       <h1>Welcome, {profile.username}.</h1>
      </section>
      <section className="hero home-workout stack">
-      <div className="spread"><p className="eyebrow">{active?'In progress':'Next workout'}</p><span className="feature-icon" aria-hidden="true"><Dumbbell size={23}/></span></div>
-      <div><h2>{active?'Continue your workout':next?program?.split:'Build your first program'}</h2>
-      <p className="muted">{active?'Your place and logged sets are saved.':next?templateName(next)+' · '+next.exercises.length+' exercises':'Choose a split and use the equipment at your gym.'}</p></div>
-      {active?<button className="primary spread" onClick={()=>go('Workout')}>Resume workout<ArrowRight size={19}/></button>:
-       program&&next?<button className="primary spread" onClick={()=>{if(pending.length){go('Workout');return}void startWorkout(program,next).then(()=>go('Workout')).catch(error=>setError(error.message))}}>Start workout<ArrowRight size={19}/></button>:
+      {program&&next&&!active?<WorkoutPicker data={data} program={program} next={next} selectedId={selectedId} onChoose={setSelectedId} onStart={session=>{
+       if(pending.length){go('Workout');return}
+       void startWorkout(program,session).then(()=>go('Workout')).catch(error=>setError(error.message));
+      }}/>:<>
+       <div className="spread"><p className="eyebrow">{active?'In progress':'Next workout'}</p><span className="feature-icon" aria-hidden="true"><Dumbbell size={23}/></span></div>
+       <div><h2>{activeTemplate&&program?sessionName(activeTemplate,program):active?'Continue your workout':'Build your first program'}</h2>
+       <p className="muted">{active?'Your place and logged sets are saved.':'Choose a split and use the equipment at your gym.'}</p></div>
+       {active?<button className="primary spread" onClick={()=>go('Workout')}>Resume workout<ArrowRight size={19}/></button>:
         <button className="primary spread" onClick={()=>go('Program')}>Choose a split<ArrowRight size={19}/></button>}
+      </>}
       {error&&<p role="alert">{error}</p>}
-      {next&&!active&&<details className="home-exercises"><summary>Workout exercises</summary><ol>{next.exercises.map(item=><li key={item.exerciseId}>{nameFor(item.exerciseId)} <small>{item.sets} sets</small></li>)}</ol></details>}
       {program&&<button className="quiet spread" onClick={()=>go('Program')}>View program<ChevronRight size={17}/></button>}
      </section>
      {pending.length>0&&<section className="panel spread"><div><h2>Pending proposals</h2><p className="muted">{pending.length} {pending.length===1?'change':'changes'} to review</p></div><button onClick={()=>go('Program','Changes')}>Review changes</button></section>}
@@ -129,7 +136,13 @@ function App(){
      {section==='Plan'&&<>
       {(!program||showGenerator)&&!draft&&<section className="panel stack">
        <div className="spread"><h2>{program?'Build a new plan':'Build your plan'}</h2>{program&&<button className="quiet" onClick={()=>setShowGenerator(false)}>Back to plan</button>}</div>
-       <label>Training split<select value={split} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>{splits.map(value=><option key={value}>{value}</option>)}</select></label>
+       <label>Training split<select value={split} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>
+        {[1,2,3,4,5,6].map(count=><optgroup key={count} label={count===1?'Any schedule':count+'+ days per week'} disabled={count>profile.daysPerWeek}>
+         {splits.filter(value=>splitDays[value].length===count).map(value=><option key={value} value={value}>{value==='PPL'?'Push / Pull / Legs (PPL)':value}</option>)}
+        </optgroup>)}
+       </select></label>
+       <p className="muted">{splitDays[split].map(day=>day.name).join(' → ')}</p>
+       <button className="quiet spread" onClick={()=>go('Profile','Training')}>{profile.daysPerWeek} days per week<ChevronRight size={17}/></button>
        <details className="list-item"><summary>Equipment for this plan<small>{data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</small></summary>
         {data.equipment.map(item=><label className="check" key={item.id}><input type="checkbox" checked={!excludedGear.includes(item.id)} onChange={event=>{
          const checked=event.target.checked;
@@ -143,7 +156,7 @@ function App(){
        <div className="spread"><h2>{(draft??program)!.split}</h2><span className="pill">{draft?'Preview':'Version '+program?.version}</span></div>
        {draft?<p className="muted">{draft.notes.split(' · ').at(-1)}</p>:<p className="muted">{program?.sessions.length} sessions · {windowLabel}</p>}
        {preview&&preview.setups.length>0&&<p className="muted">Matched {preview.setups.length} new exercise setups to your gym equipment.</p>}
-       {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{templateName(template)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line exercise-row" key={item.exerciseId}><span><span>{nameFor(item.exerciseId)}</span><small className="block">{(data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding)?.bindingName}</small></span><small>{item.sets} × {item.repRange.join('–')} {workUnit(exerciseFor(item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
+       {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line exercise-row" key={item.exerciseId}><span><span>{nameFor(item.exerciseId)}</span><small className="block">{(data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding)?.bindingName}</small></span><small>{item.sets} × {item.repRange.join('–')} {workUnit(exerciseFor(item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
        {error&&<p className="notice" role="alert">{error}</p>}
        {draft?.sessions.some(template=>!template.exercises.length)&&<p className="muted">This split has a session without matching equipment. Select more equipment or another split.</p>}
        {draft?<div className="action-row"><button className="quiet" onClick={()=>setDraft(undefined)}>Change options</button><button className="primary" disabled={draft.sessions.some(template=>!template.exercises.length)} onClick={approve}>{program?'Create proposal':'Approve program'}</button></div>:
@@ -152,7 +165,7 @@ function App(){
       {program&&!draft&&!showGenerator&&<CustomProgram key={program.id} program={program} {...data} onProposed={()=>go('Program','Changes')}/>}
      </>}
     </>}
-    {page==='Workout'&&<Workout data={data} program={program} next={next} onProgram={()=>go('Program')}/>}
+    {page==='Workout'&&<Workout data={data} program={program} next={next} selectedId={selectedId} onChoose={setSelectedId} onProgram={()=>go('Program')}/>}
     {page==='Progress'&&<>
      <section className="intro"><h1>Progress</h1></section>
      <SectionNav label="Progress sections" items={sections.Progress} current={section} onChange={item=>go('Progress',item)}/>

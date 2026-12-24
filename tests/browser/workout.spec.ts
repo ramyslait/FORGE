@@ -1,5 +1,33 @@
 import {expect,test} from '@playwright/test';
 import {uploadInventory} from './inventory';
+test('choose another workout, keep it across tabs and resume the chosen session',async({page})=>{
+ await page.goto('./');
+ await page.getByLabel('Username').fill('Sam');
+ await page.getByLabel('Birthday').fill('1995-02-01');
+ await page.getByLabel('Height (cm)').fill('170');
+ await page.getByLabel('Bodyweight (kg)').fill('70');
+ await uploadInventory(page);
+ await page.getByRole('button',{name:'Create profile'}).click();
+ await page.getByRole('button',{name:'Choose a split'}).click();
+ await page.getByLabel('Training split').selectOption('Arnold');
+ await page.getByRole('button',{name:'Preview plan'}).click();
+ await page.getByRole('button',{name:'Approve program'}).click();
+ await page.getByRole('button',{name:'Home',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Chest & back · Rotation 1'})).toBeVisible();
+ await page.getByText('Choose another workout').click();
+ await page.getByRole('button',{name:/Shoulders & arms · Rotation 2/}).click();
+ await expect(page.getByText('Your choice')).toBeVisible();
+ await page.getByRole('button',{name:'Workout',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Shoulders & arms · Rotation 2'})).toBeVisible();
+ await page.getByText('Workout exercises').click();
+ const first=await page.locator('.home-exercises li').first().evaluate(item=>item.firstChild?.textContent);
+ await page.getByRole('button',{name:'Start workout'}).click();
+ await page.getByRole('button',{name:'Continue to exercises'}).click();
+ await expect(page.getByRole('heading',{name:first!,exact:true})).toBeVisible();
+ await page.reload();
+ await expect(page.getByRole('heading',{name:first!,exact:true})).toBeVisible();
+ await expect(page.getByText('Choose another workout')).toHaveCount(0);
+});
 test('log a warm-up and working set, recover offline, and finish',async({page,context})=>{
  await page.goto('./');
  await page.getByLabel('Username').fill('Sam');

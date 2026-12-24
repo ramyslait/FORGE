@@ -14,6 +14,8 @@ test('backup round trip preserves IDs, photos, and history through overwrite',as
  await saveProfile(profile,source,seed);
  await saveProfile({...profile,username:'Other'},target);
  await source.programs.add(program);
+ const extra:Program={...program,id:'pg-2',split:'Arnold',approvalState:'archived',sessions:[{...program.sessions[0],focus:'Chest & back'}]};
+ await source.programs.add(extra);
  await source.sessions.add({id:'session-1',programId:program.id,templateId:'tpl',startedAt:timestamp,endedAt:timestamp,status:'completed',notes:''});
  await source.sets.add(set);
  await source.photos.add({id:'photo',date:'2026-03-01',category:'front',blob:new Blob(['bytes'],{type:'image/jpeg'}),width:5,height:4,notes:'test'});
@@ -25,6 +27,7 @@ test('backup round trip preserves IDs, photos, and history through overwrite',as
  const backup=parseBackup(JSON.stringify(encoded));
  await replaceBackup(backup,target);
  assert.deepEqual(await target.sets.get(set.id),set);
+ assert.deepEqual(await target.programs.get(extra.id),extra);
  assert.equal((await target.sessions.get(set.sessionId))?.programId,program.id);
  assert.equal((await target.bindings.get(set.bindingId))?.exerciseId,set.exerciseId);
  assert.equal(await (await target.photos.get('photo'))?.blob.text(),'bytes');

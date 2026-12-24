@@ -69,6 +69,12 @@ h3{font-size:1rem;font-weight:700;line-height:1.3}
 .hero .primary{min-height:53px}
 .feature-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:13px;background:var(--soft);color:var(--accent);flex:none}
 .home-exercises{border-top:1px solid var(--hero-line)}
+.home-exercises+.home-exercises{margin-top:-12px}
+.workout-choices{gap:8px}
+.workout-choices button{text-align:left;overflow-wrap:anywhere}
+.workout-choices button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.workout-choices small{margin-top:4px;font-weight:450;line-height:1.4}
+.hero .eyebrow+h2{margin-top:7px}
 .home-exercises ol{display:grid;gap:6px;list-style:none;margin:0;padding:0 0 4px}
 .home-exercises li{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
 .home-exercises li small{white-space:nowrap}

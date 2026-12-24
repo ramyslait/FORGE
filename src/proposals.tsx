@@ -114,10 +114,10 @@ export function CustomProgram({program,exercises,bindings,equipment,onProposed}:
  </section>;
 }
 
-export async function proposeGeneratedProgram(before:Program,after:Program,setups:GymSetup[]=[]){
+export async function proposeGeneratedProgram(before:Program,after:Program,setups:GymSetup[]=[],advice?:{reason:string;evidence:string[]}){
  return queueProposal({id:id(),type:before.split===after.split?'Program reorganization':'Training split change',
-  diff:{kind:'program',before,after},reason:after.notes,
-  evidence:[`Current version ${before.version} · ${before.sessions.length} sessions`,`Preview · ${after.sessions.length} sessions · ${new Date(after.createdAt).toLocaleDateString()}`],
+  diff:{kind:'program',before,after},reason:advice?.reason??after.notes,
+  evidence:[`Current version ${before.version} · ${before.sessions.length} sessions`,`Preview · ${after.sessions.length} sessions · ${new Date(after.createdAt).toLocaleDateString()}`,...advice?.evidence??[]],
   state:'pending',createdAt:now()},db,setups);
 }
 

@@ -1,5 +1,5 @@
 import {createRoot} from 'react-dom/client';
-import {useEffect,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {ArrowRight,CalendarDays,ChevronRight,Dumbbell,Flame,SlidersHorizontal} from 'lucide-react';
 import {navigation,sections,SectionNav,useNavigation} from './navigation';
@@ -9,6 +9,7 @@ import {floorCrunch,storeProgramExerciseReferences} from './floor-crunch';
 import {nextTemplate} from './engine';
 import {sessionName,splitDays,splits} from './splits';
 import {previewGymPlan,storeGymSetups,type GymPlanPreview} from './gym-planning';
+import {recommendSplit,type SplitAdvice} from './split-advice';
 import {Inventory} from './inventory';
 import {ProfileForm} from './profile';
 import {PwaStatus} from './pwa';
@@ -27,7 +28,7 @@ function App(){
  const [selectedSplit,setSplit]=useState<typeof splits[number]>();
  const [selectedId,setSelectedId]=useState<string>();
  const [showGenerator,setShowGenerator]=useState(false);
- const [preview,setDraft]=useState<GymPlanPreview>();
+ const [preview,setDraft]=useState<GymPlanPreview|SplitAdvice>();
  const [excludedGear,setExcludedGear]=useState<string[]>([]);
  const draft=preview?.program;
  const [error,setError]=useState('');
@@ -53,8 +54,11 @@ function App(){
  const profile=data?.profile;
  const program=data?.programs.find(item=>item.approvalState==='approved');
  const activeTemplate=program&&program.id===active?.programId?program.sessions.find(item=>item.id===active.templateId):undefined;
- const preferred=selectedSplit??(program&&program.split!=='Custom'?program.split:'Full Body');
- const split=profile&&splitDays[preferred].length<=profile.daysPerWeek?preferred:'Full Body';
+ const selectedGear=useMemo(()=>excludedGear.length?data?.equipment.filter(item=>!excludedGear.includes(item.id)).map(item=>item.id):undefined,[data?.equipment,excludedGear]);
+ const showAdvice=(page==='Home'&&!!program&&!active)||(page==='Program'&&section==='Plan'&&!draft);
+ const advice=useMemo(()=>profile&&data&&showAdvice?recommendSplit(profile,data,program,showGenerator&&page==='Program'?selectedGear:undefined):undefined,[profile,data,showAdvice,program,showGenerator,page,selectedGear]);
+ const preferred=selectedSplit??advice?.program.split??'Full Body';
+ const split=profile&&preferred!=='Custom'&&splitDays[preferred].length<=profile.daysPerWeek?preferred:'Full Body';
  const next=program&&nextTemplate(program,data?.sessions??[]);
  const pending=data?visibleProposals(data.proposals):[];
  const latest=data?.sessions.filter(item=>item.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
@@ -71,7 +75,7 @@ function App(){
   if(!draft||draft.sessions.some(template=>!template.exercises.length))return;
   setError('');
   try{
-   if(program){await proposeGeneratedProgram(program,draft,preview?.setups);setDraft(undefined);setShowGenerator(false);go('Program','Changes');return}
+   if(program){await proposeGeneratedProgram(program,draft,preview?.setups,preview&&'evidence' in preview?preview:undefined);setDraft(undefined);setShowGenerator(false);go('Program','Changes');return}
    await db.transaction('rw',[db.programs,db.equipment,db.exercises,db.bindings],async()=>{
     const previous=await db.programs.orderBy('version').last();
     if(await db.programs.where('approvalState').equals('approved').count())throw Error('An approved program already exists. Reopen the program preview to propose changes.');
@@ -117,6 +121,9 @@ function App(){
       {program&&<button className="quiet spread" onClick={()=>go('Program')}>View program<ChevronRight size={17}/></button>}
      </section>
      {pending.length>0&&<section className="panel spread"><div><h2>Pending proposals</h2><p className="muted">{pending.length} {pending.length===1?'change':'changes'} to review</p></div><button onClick={()=>go('Program','Changes')}>Review changes</button></section>}
+     {advice&&!advice.samePlan&&!pending.length&&<button className="panel spread split-link" onClick={()=>{setDraft(undefined);setShowGenerator(false);go('Program','Plan')}}>
+      <span><small className="block">Recommended split</small>{advice.program.split}</span><ChevronRight size={18}/>
+     </button>}
      <div className="columns home-stats">
       <button className="stat-link" onClick={()=>go('Progress')}><span>Bodyweight</span><strong>{profile.weightKg} <small>kg</small></strong><ChevronRight size={16}/></button>
       <button className="stat-link" onClick={()=>go('Profile')}><span>Training schedule</span><strong>{profile.daysPerWeek} <small>days / week</small></strong><ChevronRight size={16}/></button>
@@ -133,7 +140,18 @@ function App(){
       <RecentChanges states={data.workoutStates}/>
       {data.programs.length>0&&<section className="panel stack"><h2>Version history</h2>{data.programs.map(version=><details key={version.id} className="list-item"><summary>Version {version.version} · {version.split}<small>{new Date(version.createdAt).toLocaleDateString()} · {version.approvalState}</small></summary><p>{version.notes.split(' · ').at(-1)}</p></details>)}</section>}
      </>}
-     {section==='Plan'&&<>
+    {section==='Plan'&&<>
+      {advice&&<section className="hero stack split-advice">
+       <p className="eyebrow">{advice.samePlan?'Your split fits':'Recommended split'}</p>
+       <h2>{advice.program.split}</h2>
+       <p>{advice.reason}</p>
+       <details><summary>Why this split?</summary>
+        <p className="muted">FORGE compares the plans your equipment supports and checks how often each trains your priority muscles directly. It looks for repeated gaps across two weeks with all sessions logged. Arrows show your current and suggested training days for a muscle.</p>
+        {advice.evidence.map((entry,index)=><p className="line" key={index}>{entry}</p>)}
+       </details>
+       {program&&!showGenerator&&!advice.samePlan&&<button className="primary spread" onClick={()=>{setSplit(undefined);setDraft(advice);window.scrollTo(0,0)}}>Preview recommendation<ArrowRight size={17}/></button>}
+      </section>}
+      {!advice&&!draft&&<p className="muted">Add gym equipment or check your restrictions to get a split recommendation.</p>}
       {(!program||showGenerator)&&!draft&&<section className="panel stack">
        <div className="spread"><h2>{program?'Build a new plan':'Build your plan'}</h2>{program&&<button className="quiet" onClick={()=>setShowGenerator(false)}>Back to plan</button>}</div>
        <label>Training split<select value={split} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>
@@ -150,17 +168,18 @@ function App(){
         }}/>{item.name}</label>)}
         <button className="quiet" onClick={()=>go('Program','Gym equipment')}>Manage gym equipment</button>
        </details>
-       <button className="primary spread" onClick={()=>{setError('');setDraft(previewGymPlan(profile,split,data,excludedGear.length?data.equipment.filter(item=>!excludedGear.includes(item.id)).map(item=>item.id):undefined));window.scrollTo(0,0)}}>Preview plan<ArrowRight size={17}/></button>
+       <button className="primary spread" onClick={()=>{setError('');setDraft(advice?.program.split===split?advice:previewGymPlan(profile,split,data,selectedGear));window.scrollTo(0,0)}}>Preview plan<ArrowRight size={17}/></button>
       </section>}
       {(draft||program&&!showGenerator)&&<section className="panel stack">
        <div className="spread"><h2>{(draft??program)!.split}</h2><span className="pill">{draft?'Preview':'Version '+program?.version}</span></div>
+       {preview&&'reason' in preview&&<p>{preview.reason}</p>}
        {draft?<p className="muted">{draft.notes.split(' · ').at(-1)}</p>:<p className="muted">{program?.sessions.length} sessions · {windowLabel}</p>}
        {preview&&preview.setups.length>0&&<p className="muted">Matched {preview.setups.length} new exercise setups to your gym equipment.</p>}
        {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line exercise-row" key={item.exerciseId}><span><span>{nameFor(item.exerciseId)}</span><small className="block">{(data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding)?.bindingName}</small></span><small>{item.sets} × {item.repRange.join('–')} {workUnit(exerciseFor(item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
        {error&&<p className="notice" role="alert">{error}</p>}
        {draft?.sessions.some(template=>!template.exercises.length)&&<p className="muted">This split has a session without matching equipment. Select more equipment or another split.</p>}
        {draft?<div className="action-row"><button className="quiet" onClick={()=>setDraft(undefined)}>Change options</button><button className="primary" disabled={draft.sessions.some(template=>!template.exercises.length)} onClick={approve}>{program?'Create proposal':'Approve program'}</button></div>:
-        <button className="spread" onClick={()=>{setShowGenerator(true);window.scrollTo(0,0)}}><span className="inline-label"><SlidersHorizontal size={17}/>Build a new plan</span><ChevronRight size={17}/></button>}
+        <button className="spread" onClick={()=>{setSplit(undefined);setShowGenerator(true);window.scrollTo(0,0)}}><span className="inline-label"><SlidersHorizontal size={17}/>Build a new plan</span><ChevronRight size={17}/></button>}
       </section>}
       {program&&!draft&&!showGenerator&&<CustomProgram key={program.id} program={program} {...data} onProposed={()=>go('Program','Changes')}/>}
      </>}

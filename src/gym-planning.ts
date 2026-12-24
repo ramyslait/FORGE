@@ -97,13 +97,14 @@ export function gymExerciseSetups(inventory:Equipment[],existing:ExerciseMachine
  });
 }
 
-export function previewGymPlan(profile:Profile,split:Exclude<Split,'Custom'>,data:{
+export interface GymData {
  equipment:Equipment[];exercises:Exercise[];bindings:ExerciseMachineBinding[];injuries:InjuryRecord[];sessions:WorkoutSession[];sets:SetRecord[];
-},selectedIds?:string[]):GymPlanPreview{
+}
+export function prepareGymPlan(profile:Profile,data:GymData,selectedIds?:string[],reported:string[]=[]){
  const inventory=selectedIds===undefined?data.equipment:data.equipment.filter(item=>selectedIds.includes(item.id));
  const selected=new Set(inventory.map(item=>item.id));
  const exercisesById=new Map(data.exercises.map(exercise=>[exercise.id,exercise]));
- const avoided=new Set(data.injuries.filter(injury=>injury.status!=='historical').flatMap(injury=>injury.avoidExercises));
+ const avoided=new Set([...reported,...data.injuries.filter(injury=>injury.status!=='historical').flatMap(injury=>injury.avoidExercises)]);
  const restrictedBindings=data.bindings.filter(binding=>avoided.has(binding.exerciseId));
  const restrictedMatch=(exercise:Exercise,binding:ExerciseMachineBinding)=>restrictedBindings.some(existing=>{
   if(existing.equipmentId!==binding.equipmentId)return false;
@@ -111,15 +112,22 @@ export function previewGymPlan(profile:Profile,split:Exclude<Split,'Custom'>,dat
   return former?.movementPattern===exercise.movementPattern&&former.primaryMuscles.some(muscle=>exercise.primaryMuscles.includes(muscle));
  });
  const bindings=data.bindings.filter(binding=>{
+  if(avoided.has(binding.exerciseId))return false;
   if(selectedIds!==undefined&&!selected.has(binding.equipmentId))return false;
   const exercise=exercisesById.get(binding.exerciseId);
   return !binding.id.startsWith('gym:')||!exercise||!restrictedMatch(exercise,binding);
  });
- const setups=gymExerciseSetups(inventory,data.bindings).filter(({exercise,binding})=>!restrictedMatch(exercise,binding));
+ const setups=gymExerciseSetups(inventory,data.bindings).filter(({exercise,binding})=>!avoided.has(exercise.id)&&!restrictedMatch(exercise,binding));
  const exercises=[...new Map([...setups.map(setup=>setup.exercise),...data.exercises].map(exercise=>[exercise.id,exercise])).values()];
- const program=generateProgram(profile,split,exercises,[...bindings,...setups.map(setup=>setup.binding)],data.injuries,data.sessions,data.sets);
- const used=new Set(program.sessions.flatMap(session=>session.exercises.map(item=>item.bindingId)));
- return {program,setups:setups.filter(setup=>used.has(setup.binding.id))};
+ const available=[...bindings,...setups.map(setup=>setup.binding)];
+ return {exercises,generate:(split:Exclude<Split,'Custom'>,preferences=profile):GymPlanPreview=>{
+  const program=generateProgram(preferences,split,exercises,available,data.injuries,data.sessions,data.sets);
+  const used=new Set(program.sessions.flatMap(session=>session.exercises.map(item=>item.bindingId)));
+  return {program,setups:setups.filter(setup=>used.has(setup.binding.id))};
+ }};
+}
+export function previewGymPlan(profile:Profile,split:Exclude<Split,'Custom'>,data:GymData,selectedIds?:string[]):GymPlanPreview{
+ return prepareGymPlan(profile,data,selectedIds).generate(split);
 }
 
 export async function storeGymSetups(program:Program,setups:GymSetup[],store:ForgeDB){

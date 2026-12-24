@@ -4,12 +4,58 @@ import test from 'node:test';
 import {ForgeDB} from '../src/db';
 import {performance,queueProposal,resolveProposal,sessionSignals,visibleProposals,volumeRows} from '../src/adaptation';
 import {seed} from './inventory-fixture';
+import {recommendSplit} from '../src/split-advice';
+import {generateProgram} from '../src/engine';
 import {muscles,type Profile,type ProgramProposal,type SetRecord,type WorkoutSession} from '../src/model';
 const now=new Date();
 const timestamp=new Date(now.getTime()-60000).toISOString();
 const profile:Profile={id:'profile',username:'Test',birthday:'1995-01-01',heightCm:170,weightKg:70,experience:'beginner',goal:'maintain',availabilityMode:'variable',daysPerWeek:3,musclePriorities:Object.fromEntries(muscles.map(muscle=>[muscle,'normal'])) as Profile['musclePriorities'],createdAt:timestamp,updatedAt:timestamp};
 const row:SetRecord={id:'set',sessionId:'s',exerciseId:'EX001',bindingId:'B001',unit:'kg',recordingMode:'total',weightMagnitude:20,reps:10,rir:2,setType:'working',completed:true,notes:'',timestamp};
 const session:WorkoutSession={id:'s',programId:'p',status:'completed',notes:'',startedAt:timestamp};
+
+test('split suggestions follow availability and priorities without changing the saved profile',()=>{
+ const data={...seed,injuries:[],sets:[],sessions:[],workoutStates:[],targets:[]};
+ const single=recommendSplit({...profile,daysPerWeek:1},data)!;
+ assert.equal(single.program.split,'Full Body');
+ const four={...profile,daysPerWeek:4};
+ assert.equal(recommendSplit(four,data)?.program.split,'Upper/Lower');
+ const focus={...profile,musclePriorities:{...profile.musclePriorities,biceps:'high' as const}};
+ const suggestion=recommendSplit(focus,data)!;
+ assert.notEqual(suggestion.program.split,'Full Body');
+ assert.match(suggestion.reason,/Biceps 2/);
+ assert.equal(recommendSplit(profile,data,undefined,[]),undefined);
+ assert.equal(profile.musclePriorities.biceps,'normal');
+});
+
+test('only repeated gaps in fully attended weeks affect the next split',()=>{
+ const current=generateProgram(profile,'Full Body',seed.exercises,seed.bindings,[]);
+ const date=new Date('2026-04-12T12:00:00Z');
+ const sessions:WorkoutSession[]=[];
+ const sets:SetRecord[]=[];
+ for(const offset of [0,7]){
+  for(const [i,template] of current.sessions.entries()){
+   const startedAt=new Date(date.getTime()-(offset+i+1)*86400000).toISOString();
+   const id=offset+'-'+i;
+   sessions.push({...session,id,programId:current.id,templateId:template.id,startedAt});
+   for(const item of template.exercises){
+    if(item.exerciseId==='EX001')continue;
+    for(let n=0;n<item.sets;n++)sets.push({...row,id:id+item.exerciseId+n,sessionId:id,exerciseId:item.exerciseId,bindingId:item.bindingId!,timestamp:startedAt});
+   }
+  }
+ }
+ const workoutStates=sessions.map(item=>({id:item.id,effort:'as expected' as const,index:0,plan:[],warmupDone:true,changes:[]}));
+ const data={...seed,injuries:[],sessions,sets,workoutStates,targets:[]};
+ const check=(history:typeof data)=>recommendSplit(profile,history,current,undefined,date)!;
+ assert.doesNotMatch(check({...data,sessions:sessions.slice(0,3)}).reason,/Below target/);
+ assert.doesNotMatch(check({...data,sessions:sessions.slice(0,5)}).reason,/Below target/);
+ assert.match(check(data).reason,/Below target in two training weeks: Upper Chest/);
+ assert.ok(check(data).evidence.some(line=>line.includes('Trailing 7 days')));
+ assert.doesNotMatch(check({...data,workoutStates:workoutStates.slice(1)}).reason,/Below target/);
+ const discomfort={area:'Chest',type:'Reported',notes:''};
+ const blocked=check({...data,sets:[...sets,{...row,discomfort}]});
+ assert.doesNotMatch(blocked.reason,/Below target/);
+ assert.ok(blocked.program.sessions.every(item=>item.exercises.every(move=>move.exerciseId!=='EX001')));
+});
 test('counts actual sets and separately credits secondaries. Optional failure volume defaults off',()=>{
  const sets=[row,{...row,id:'warm',setType:'warmup' as const},{...row,id:'drop',setType:'drop' as const},{...row,id:'failure',setType:'failure' as const},{...row,id:'not-completed',completed:false}];
  const volume=volumeRows(profile,undefined,seed.exercises,sets,[session],[],[],now);

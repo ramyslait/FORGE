@@ -74,12 +74,12 @@ export function Progress({data,profile,program,view,includeFailure,onFailure}:{d
  const ranked=trends.filter(item=>item.trend.delta!==undefined).sort((a,b)=>b.trend.delta!-a.trend.delta!);
  const mostImproved=ranked.find(item=>item.trend.state==='Improving');
  const stagnant=ranked.filter(item=>item.trend.state==='Stagnating');
- const focused=trends.filter(item=>{const contribution=coefficients(byExercise.get(item.binding.exerciseId),muscle);return contribution.primary>0||contribution.secondary>0});
+ const focused=trends.filter(item=>{const contribution=coefficients(byExercise.get(item.binding.exerciseId),muscle,profile.indirectWeight);return contribution.primary>0||contribution.secondary>0});
  const entries=data.bodyweights.filter(entry=>inRange(entry.date)).sort((a,b)=>a.date.localeCompare(b.date));
  const weeks=new Set(sessions.map(session=>volumeWindow('calendar-week',new Date(session.startedAt)).from));
  const span=Number.isFinite(start)&&Number.isFinite(end)?Math.floor((end-start)/day/7):0;
  const exerciseStats=data.exercises.flatMap(exercise=>{
-  const weights=coefficients(exercise,muscle),sets=work.filter(set=>set.exerciseId===exercise.id);
+  const weights=coefficients(exercise,muscle,profile.indirectWeight),sets=work.filter(set=>set.exerciseId===exercise.id);
   return sets.length&&(weights.primary||weights.secondary)?[{exercise,count:sets.length,primary:sets.length*weights.primary,secondary:sets.length*weights.secondary}]:[];
  });
  const weekly=work.filter(set=>Date.parse(set.timestamp)>=date-7*day).length;

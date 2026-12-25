@@ -1,5 +1,32 @@
 import {expect,test} from '@playwright/test';
 import {uploadInventory} from './inventory';
+test('set a six-day cycle, inspect repeated volume and save a recovery check-in',async({page})=>{
+ await page.goto('./');
+ await page.getByLabel('Username').fill('Alex');
+ await page.getByLabel('Birthday').fill('1995-02-01');
+ await page.getByLabel('Height (cm)').fill('170');
+ await page.getByLabel('Bodyweight (kg)').fill('70');
+ await uploadInventory(page);
+ await page.getByLabel('Set rest days between rotations').check();
+ await expect(page.getByText(/6-day cycle · 3.5 workouts per week/)).toBeVisible();
+ await page.getByRole('button',{name:'Create profile'}).click();
+ await page.getByRole('button',{name:'Choose a split'}).click();
+ await page.getByLabel('Training split').selectOption('Torso/Limbs');
+ await page.getByRole('button',{name:'Preview plan'}).click();
+ await page.getByText('Cycle and muscle volume').click();
+ await expect(page.getByText('3 workouts · 6 days per cycle')).toBeVisible();
+ await page.getByLabel('Cycle repeats').selectOption('3');
+ await expect(page.getByText(/18 days · .* direct/)).toBeVisible();
+ await page.getByRole('button',{name:'Approve program'}).click();
+ await page.getByText('Fatigue and soreness').click();
+ await page.getByLabel('I feel unusually fatigued').check();
+ await page.getByRole('button',{name:'Save check-in'}).click();
+ await expect(page.getByText('Recovery check-in saved.')).toBeVisible();
+ await page.reload();
+ await page.getByText('Routine review').click();
+ await expect(page.getByText(/You reported fatigue/)).toBeVisible();
+ await expect(page.getByText('Version 1',{exact:true})).toBeVisible();
+});
 test('recommended split updates after a profile change and waits for explicit approval',async({page})=>{
  await page.goto('./');
  await page.getByLabel('Username').fill('Jordan');
@@ -67,7 +94,7 @@ test('a split change shows at workout start and applies only after acceptance',a
  await expect(page.getByRole('heading',{name:'Proposal audit trail'})).toBeVisible();
  await page.getByRole('button',{name:'Plan',exact:true}).click();
  const active=page.locator('section').filter({has:page.getByText('Version 2',{exact:true})});
- const scheduled=active.locator('details').filter({hasText:'Crunch · Floor'});
+ const scheduled=active.locator('details').filter({has:page.getByText('Crunch · Floor',{exact:true})});
  await expect(scheduled).toHaveCount(2);
  await scheduled.first().locator('summary').click();
  await expect(active.getByText('Crunch · Floor',{exact:true}).first()).toBeVisible();

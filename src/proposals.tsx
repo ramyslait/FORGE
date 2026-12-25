@@ -114,16 +114,16 @@ export function CustomProgram({program,exercises,bindings,equipment,onProposed}:
  </section>;
 }
 
-export async function proposeGeneratedProgram(before:Program,after:Program,setups:GymSetup[]=[],advice?:{reason:string;evidence:string[]}){
+export async function proposeGeneratedProgram(before:Program,after:Program,setups:GymSetup[]=[],advice?:{reason:string;evidence:string[];changes:{essential:boolean;text:string}[]}){
  return queueProposal({id:id(),type:before.split===after.split?'Program reorganization':'Training split change',
-  diff:{kind:'program',before,after},reason:advice?.reason??after.notes,
+  diff:{kind:'program',before,after},reason:advice?[advice.reason,...advice.changes.map(item=>(item.essential?'Essential. ':'Optional. ')+item.text)].join(' '):after.notes,
   evidence:[`Current version ${before.version} · ${before.sessions.length} sessions`,`Preview · ${after.sessions.length} sessions · ${new Date(after.createdAt).toLocaleDateString()}`,...advice?.evidence??[]],
   state:'pending',createdAt:now()},db,setups);
 }
 
 function ProgramSnapshot({title,program,exercises,bindings}:{title:string;program:Program}&Catalog){
  return <details className="inner"><summary>{title} · {program.split} · {program.sessions.length} sessions</summary>
-  {program.sessions.map(template=><div key={template.id} className="line"><strong>{sessionName(template,program)}</strong>
+  {program.sessions.map(template=><div key={template.id} className="line"><strong>{sessionName(template,program)}{template.restAfter!==undefined?' · '+template.restAfter+' rest days after':''}</strong>
    <ol>{template.exercises.map((item,i)=><li key={i}>{exercises.find(exercise=>exercise.id===item.exerciseId)?.name??'Exercise unavailable'} · {bindings.find(binding=>binding.id===item.bindingId)?.bindingName??'Unbound'} · {item.sets} × {item.repRange.join('–')} {workUnit(exercises.find(exercise=>exercise.id===item.exerciseId))} · {item.restSec}s</li>)}</ol>
   </div>)}
  </details>;

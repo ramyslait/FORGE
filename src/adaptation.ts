@@ -1,9 +1,10 @@
 import {db} from './db';
-import {workUnit} from './catalog';
+import {coefficients,cycleTiming,roundNumber} from './cycle';
+export {coefficients} from './cycle';
 import {storeProgramExerciseReferences} from './floor-crunch';
 import {storeGymSetups,type GymSetup} from './gym-planning';
-import {bindingHistory,completedWork,isRestricted,type WorkoutState} from './training';
-import {id,muscles,now,windowFor,type Exercise,type ExerciseMachineBinding,type InjuryRecord,type MuscleRegion,type Profile,type Program,type ProgramProposal,type SetRecord,type VolumeTarget,type Window,type WorkoutSession} from './model';
+import {completedWork,isRestricted,type WorkoutState} from './training';
+import {id,muscles,now,windowFor,type Exercise,type MuscleRegion,type Profile,type Program,type ProgramProposal,type SetRecord,type VolumeTarget,type Window,type WorkoutSession} from './model';
 export const windowLabel=(window:Window)=>window==='calendar-week'?'Calendar week':'Trailing 7 days';
 const day=86_400_000;
 
@@ -14,11 +15,6 @@ export function volumeWindow(window:Window,date=new Date()){
  from.setDate(from.getDate()-(from.getDay()+6)%7);
  const end=new Date(from);end.setDate(from.getDate()+7);
  return {from:from.getTime(),to:end.getTime()};
-}
-export function coefficients(exercise:Exercise|undefined,muscle:MuscleRegion){
- if(!exercise||exercise.movementPattern==='Conditioning')return {primary:0,secondary:0};
- if(exercise.primaryMuscles.includes(muscle))return {primary:1,secondary:0};
- return {primary:0,secondary:exercise.secondaryMuscles.find(item=>item.muscle===muscle)?.coefficient??0};
 }
 const countable=(set:SetRecord,includeFailure=false)=>completedWork(set)||includeFailure&&set.completed&&set.setType==='failure';
 
@@ -32,6 +28,7 @@ export function volumeRows(profile:Profile,program:Program|undefined,exercises:E
  const open=sessions.find(session=>session.programId===program?.id&&session.status==='active');
  const active=states.find(state=>state.id===open?.id);
  const approved=program?.sessions.flatMap(template=>template.exercises)??[];
+ const days=program?.sessions.length?cycleTiming(profile,program,sessions,date).days:7;
  const pending=program?.sessions.flatMap(template=>{
   if(finished.some(workout=>workout.templateId===template.id))return [];
   if(open?.templateId===template.id&&active){
@@ -41,10 +38,10 @@ export function volumeRows(profile:Profile,program:Program|undefined,exercises:E
  })??[];
  return muscles.map(muscle=>{
   const sum=(items:typeof approved)=>items.reduce((total,item)=>{
-   const weight=coefficients(byExercise.get(item.exerciseId),muscle);
+   const weight=coefficients(byExercise.get(item.exerciseId),muscle,profile.indirectWeight);
    return total+(weight.primary+weight.secondary)*item.sets;
   },0);
-  const count=(set:SetRecord)=>coefficients(byExercise.get(set.exerciseId),muscle);
+  const count=(set:SetRecord)=>coefficients(byExercise.get(set.exerciseId),muscle,profile.indirectWeight);
   const relevant=performed.filter(set=>{const contribution=count(set);return contribution.primary>0||contribution.secondary>0});
   const frequency=new Set(relevant.map(set=>set.sessionId)).size;
   const primary=relevant.reduce((total,set)=>total+count(set).primary,0);
@@ -53,31 +50,12 @@ export function volumeRows(profile:Profile,program:Program|undefined,exercises:E
   const priorVolume=priorSets.reduce((total,set)=>total+count(set).primary+count(set).secondary,0);
   const trend=frequency>=2&&new Set(priorSets.map(set=>set.sessionId)).size>=2?primary+secondary-priorVolume:undefined;
   const target=targets.find(target=>target.muscle===muscle&&target.window===window);
-  return {muscle,window,target:target?.targetSets??(program?sum(approved):undefined),
-   reason:target?.computedFrom??'PROGRAM_VOLUME · The starting target comes from approved sets and exercise coefficients.',
+  return {muscle,window,target:target?.targetSets??(program?roundNumber(sum(approved)*7/days):undefined),
+   reason:target?.computedFrom??'PROGRAM_VOLUME · Average weekly sets from your '+roundNumber(days)+'-day cycle, including indirect credit.',
    completed:primary+secondary,remaining:sum(pending),primary,secondary,frequency,trend};
  });
 }
-export function performance(binding:ExerciseMachineBinding,sets:SetRecord[],sessions:WorkoutSession[],exercise?:Exercise){
- const timed=workUnit(exercise)==='seconds';
- const same=bindingHistory(binding,sets);
- const ids=new Set(sessions.filter(session=>session.status==='completed').map(session=>session.id));
- const grouped=new Map<string,SetRecord[]>();
- for(const set of same.filter(set=>completedWork(set)&&ids.has(set.sessionId))){
-  const existing=grouped.get(set.sessionId)??[];existing.push(set);grouped.set(set.sessionId,existing);
- }
- const result=(set:SetRecord)=>timed?set.reps:set.weightMagnitude*(1+set.reps/30);
- const samples=[...grouped].map(([sessionId,work])=>{
-  const best=[...work].sort((a,b)=>result(b)-result(a))[0];
-  return {sessionId,best,estimate:result(best),count:work.length};
- });
- if(samples.length<2)return {state:'Insufficient data',reason:'Complete two workouts with working sets on this binding.',samples,delta:undefined};
- const [latest,previous]=samples;
- if(timed&&latest.best.weightMagnitude!==previous.best.weightMagnitude)return {state:'Insufficient data',reason:'Complete two holds using the same added load to compare durations.',samples,delta:undefined};
- const delta=previous.estimate>0?(latest.estimate/previous.estimate-1)*100:undefined;
- const state=delta===undefined?'Insufficient data':delta>1?'Improving':delta< -1?'Declining':'Stagnating';
- return {state,reason:delta===undefined?'Two sessions with positive resistance are required.':timed?'Compares the longest working holds in the last two sessions.':'Compares the best rep-adjusted working set in the last two sessions on this machine.',samples,delta};
-}
+export {performance} from './training';
 
 type VolumeDiff={kind:'volume';muscle:MuscleRegion;window:Window;before:number;after:number};
 type ProgramDiff={kind:'program';before:Program;after:Program};
@@ -157,29 +135,4 @@ export function sessionSignals(sessions:WorkoutSession[],states:WorkoutState[],s
   if(recent.length===2&&recent.every(session=>sets.some(set=>set.discomfort&&set.sessionId===session.id&&set.exerciseId===exerciseId)))signals.push({code:'REPEATED_DISCOMFORT',reason:'The same movement had a set discomfort report in both completed workouts on '+dates+'.'});
  }
  return {signals,hasTwoSessions:recent.length===2&&recentStates.every(Boolean)};
-}
-
-export function investigateVolume(profile:Profile,program:Program,exercises:Exercise[],bindings:ExerciseMachineBinding[],sets:SetRecord[],sessions:WorkoutSession[],states:WorkoutState[],targets:VolumeTarget[],injuries:InjuryRecord[]):ProgramProposal[]{
- const rows=volumeRows(profile,program,exercises,sets,sessions,targets,states);
- return rows.flatMap(row=>{
-  if(profile.musclePriorities[row.muscle]!=='high'||row.target===undefined||row.target<1||row.target>=99)return [];
-  const related=exercises.filter(exercise=>exercise.primaryMuscles.includes(row.muscle));
-  if(injuries.some(item=>item.status!=='historical'&&item.muscleOrJoint===row.muscle)||related.some(exercise=>isRestricted(exercise,injuries)||sets.some(set=>set.exerciseId===exercise.id&&set.discomfort)))return [];
-  const comparable=bindings.filter(binding=>binding.configurationConfirmed&&related.some(exercise=>exercise.id===binding.exerciseId)).map(binding=>({binding,trend:performance(binding,sets,sessions,exercises.find(exercise=>exercise.id===binding.exerciseId))}))
-   .filter(item=>{
-    const [latest,previous,earliest]=item.trend.samples;
-    return item.trend.state==='Stagnating'&&earliest?.estimate>0&&Math.abs(previous.estimate/earliest.estimate-1)<=0.01&&Math.abs(latest.estimate/earliest.estimate-1)<=0.01;
-   });
-  if(new Set(comparable.map(item=>item.binding.exerciseId)).size<2)return [];
-  const evidence=comparable.flatMap(({binding,trend})=>trend.samples.slice(0,3).map(({best,sessionId,count})=>{
-   const state=states.find(item=>item.id===sessionId);
-   const prescribed=state?.plan.find(item=>item.bindingId===binding.id);
-   const attempted=sets.filter(set=>set.sessionId===sessionId&&set.bindingId===binding.id&&completedWork(set));
-   if(!state?.effort||state.effort==='harder'||!prescribed||count<prescribed.sets||attempted.some(set=>set.rir<2||set.discomfort))return '';
-   return `${best.timestamp.slice(0,10)} · ${binding.bindingName} · ${count} of ${prescribed.sets} working sets · ${attempted.map(set=>`${set.reps} ${workUnit(exercises.find(exercise=>exercise.id===set.exerciseId))} at ${set.rir} RIR`).join(', ')} · effort ${state.effort}`;
-  }));
-  if(evidence.some(entry=>!entry))return [];
-  const diff:VolumeDiff={kind:'volume',muscle:row.muscle,window:row.window,before:row.target,after:row.target+1};
-  return [{id:id(),type:'Weekly volume target',diff,reason:'VOLUME_REVIEW · Two movements for this high-priority muscle have stalled despite consistent set completion, at least 2 RIR, manageable reported effort, and no open restriction or discomfort.',evidence,state:'pending',createdAt:now()}];
- });
 }

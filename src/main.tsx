@@ -7,6 +7,10 @@ import {db} from './db';
 import {workUnit} from './catalog';
 import {floorCrunch,storeProgramExerciseReferences} from './floor-crunch';
 import {nextTemplate} from './engine';
+import {cycleDays,sessionCount} from './cycle';
+import {RoutinePanel,RecoveryCheck} from './routine-panel';
+import {reviewRoutine} from './routine-review';
+import {trainingHistory} from './planning-history';
 import {sessionName,splitDays,splits} from './splits';
 import {previewGymPlan,storeGymSetups,type GymPlanPreview} from './gym-planning';
 import {recommendSplit,type SplitAdvice} from './split-advice';
@@ -15,9 +19,9 @@ import {ProfileForm} from './profile';
 import {PwaStatus} from './pwa';
 import {Workout,WorkoutPicker} from './workout';
 import {recoverSessions,startWorkout} from './training';
-import {investigateVolume,queueProposal,visibleProposals} from './adaptation';
+import {visibleProposals} from './adaptation';
 import {CustomProgram,Proposals,RecentChanges,proposeGeneratedProgram} from './proposals';
-import {windowFor} from './model';
+import {windowFor,muscleLabel} from './model';
 import {Progress} from './progress';
 import {EngineKnowledge} from './engine-knowledge';
 import {BackupReminder,DataPanel} from './data-panel';
@@ -56,21 +60,27 @@ function App(){
  const activeTemplate=program&&program.id===active?.programId?program.sessions.find(item=>item.id===active.templateId):undefined;
  const selectedGear=useMemo(()=>excludedGear.length?data?.equipment.filter(item=>!excludedGear.includes(item.id)).map(item=>item.id):undefined,[data?.equipment,excludedGear]);
  const showAdvice=(page==='Home'&&!!program&&!active)||(page==='Program'&&section==='Plan'&&!draft);
- const advice=useMemo(()=>profile&&data&&showAdvice?recommendSplit(profile,data,program,showGenerator&&page==='Program'?selectedGear:undefined):undefined,[profile,data,showAdvice,program,showGenerator,page,selectedGear]);
+ const building=showGenerator&&page==='Program';
+ const advice=useMemo(()=>profile&&data&&showAdvice?recommendSplit(profile,data,building?undefined:program,building?selectedGear:undefined):undefined,[profile,data,showAdvice,program,building,selectedGear]);
+ const review=useMemo(()=>{
+  if(!data||!profile||page!=='Program'||section!=='Plan')return;
+  if(preview&&'review' in preview)return preview.review;
+  if(!draft&&advice)return advice.original??advice.review;
+  const plan=draft??program;
+  if(!plan)return;
+  const exercises=[...data.exercises,...preview?.setups.map(item=>item.exercise)??[],floorCrunch];
+  const bindings=[...data.bindings,...preview?.setups.map(item=>item.binding)??[]];
+  return reviewRoutine(profile,plan,{...data,exercises},trainingHistory(profile,exercises,bindings,data.sessions,data.sets,data.workoutStates));
+ },[data,profile,page,section,preview,draft,advice,program]);
  const preferred=selectedSplit??advice?.program.split??'Full Body';
- const split=profile&&preferred!=='Custom'&&splitDays[preferred].length<=profile.daysPerWeek?preferred:'Full Body';
+ const split=profile&&preferred!=='Custom'&&splitDays[preferred].length<=sessionCount(profile)?preferred:'Full Body';
  const next=program&&nextTemplate(program,data?.sessions??[]);
  const pending=data?visibleProposals(data.proposals):[];
  const latest=data?.sessions.filter(item=>item.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
  const latestState=data?.workoutStates.find(item=>item.id===latest?.id);
- useEffect(()=>{
-  if(!data||!profile||!program||!latest?.id)return;
-  const candidates=investigateVolume(profile,program,data.exercises,data.bindings,data.sets,data.sessions,data.workoutStates,data.targets,data.injuries);
-  void Promise.all(candidates.map(candidate=>queueProposal(candidate))).catch(error=>setError(error.message));
- },[profile?.updatedAt,program?.id,latest?.id,latestState?.observation]);
  const windowLabel=profile&&windowFor(profile)==='trailing-7d'?'Trailing 7 days':'Calendar week';
  const exerciseFor=(exerciseId:string)=>data?.exercises.find(exercise=>exercise.id===exerciseId)??preview?.setups.find(setup=>setup.exercise.id===exerciseId)?.exercise??(exerciseId===floorCrunch.id?floorCrunch:undefined);
- const nameFor=(exerciseId:string)=>exerciseFor(exerciseId)?.name??exerciseId;
+ const schedule=profile?.cycleRest?cycleDays(profile.cycleRest)+'-day cycle':profile?.daysPerWeek+' days per week';
  const approve=async()=>{
   if(!draft||draft.sessions.some(template=>!template.exercises.length))return;
   setError('');
@@ -122,11 +132,11 @@ function App(){
      </section>
      {pending.length>0&&<section className="panel spread"><div><h2>Pending proposals</h2><p className="muted">{pending.length} {pending.length===1?'change':'changes'} to review</p></div><button onClick={()=>go('Program','Changes')}>Review changes</button></section>}
      {advice&&!advice.samePlan&&!pending.length&&<button className="panel spread split-link" onClick={()=>{setDraft(undefined);setShowGenerator(false);go('Program','Plan')}}>
-      <span><small className="block">Recommended split</small>{advice.program.split}</span><ChevronRight size={18}/>
+      <span><small className="block">{advice.program.split===program?.split?'Routine refinements':'Recommended split'}</small>{advice.program.split}</span><ChevronRight size={18}/>
      </button>}
      <div className="columns home-stats">
       <button className="stat-link" onClick={()=>go('Progress')}><span>Bodyweight</span><strong>{profile.weightKg} <small>kg</small></strong><ChevronRight size={16}/></button>
-      <button className="stat-link" onClick={()=>go('Profile')}><span>Training schedule</span><strong>{profile.daysPerWeek} <small>days / week</small></strong><ChevronRight size={16}/></button>
+      <button className="stat-link" onClick={()=>go('Profile')}><span>Training schedule</span><strong>{profile.cycleRest?cycleDays(profile.cycleRest):profile.daysPerWeek} <small>{profile.cycleRest?'days / cycle':'days / week'}</small></strong><ChevronRight size={16}/></button>
      </div>
      {latest&&<section className="panel stack"><div className="spread"><h2>Latest session</h2><small>{new Date(latest.startedAt).toLocaleDateString()}</small></div>{latestState?.observation&&<p>{latestState.observation} · effort {latestState.effort}</p>}</section>}
      <BackupReminder lastBackupAt={data.settings?.lastBackupAt} onOpen={()=>go('Profile','Data')}/>
@@ -142,25 +152,26 @@ function App(){
      </>}
     {section==='Plan'&&<>
       {advice&&<section className="hero stack split-advice">
-       <p className="eyebrow">{advice.samePlan?'Your split fits':'Recommended split'}</p>
+       <p className="eyebrow">{advice.samePlan?'Your split fits':advice.program.split===program?.split&&!building?'Refine your split':'Recommended split'}</p>
        <h2>{advice.program.split}</h2>
        <p>{advice.reason}</p>
        <details><summary>Why this split?</summary>
-        <p className="muted">FORGE compares the plans your equipment supports and checks how often each trains your priority muscles directly. It looks for repeated gaps across two weeks with all sessions logged. Arrows show your current and suggested training days for a muscle.</p>
+        <p className="muted">FORGE checks your current routine first. It compares coverage, recovery, duration and direct work for your priorities. Repeated gaps need two fully logged periods. Arrows show current and suggested training days.</p>
         {advice.evidence.map((entry,index)=><p className="line" key={index}>{entry}</p>)}
        </details>
+       {advice.changes.length>0&&<p>{advice.changes[0].text}</p>}
        {program&&!showGenerator&&!advice.samePlan&&<button className="primary spread" onClick={()=>{setSplit(undefined);setDraft(advice);window.scrollTo(0,0)}}>Preview recommendation<ArrowRight size={17}/></button>}
       </section>}
       {!advice&&!draft&&<p className="muted">Add gym equipment or check your restrictions to get a split recommendation.</p>}
       {(!program||showGenerator)&&!draft&&<section className="panel stack">
        <div className="spread"><h2>{program?'Build a new plan':'Build your plan'}</h2>{program&&<button className="quiet" onClick={()=>setShowGenerator(false)}>Back to plan</button>}</div>
        <label>Training split<select value={split} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>
-        {[1,2,3,4,5,6].map(count=><optgroup key={count} label={count===1?'Any schedule':count+'+ days per week'} disabled={count>profile.daysPerWeek}>
+        {[1,2,3,4,5,6].map(count=><optgroup key={count} label={count===1?'Any schedule':count+'+ workouts per '+(profile.cycleRest?'cycle':'week')} disabled={count>sessionCount(profile)}>
          {splits.filter(value=>splitDays[value].length===count).map(value=><option key={value} value={value}>{value==='PPL'?'Push / Pull / Legs (PPL)':value}</option>)}
         </optgroup>)}
        </select></label>
        <p className="muted">{splitDays[split].map(day=>day.name).join(' → ')}</p>
-       <button className="quiet spread" onClick={()=>go('Profile','Training')}>{profile.daysPerWeek} days per week<ChevronRight size={17}/></button>
+       <button className="quiet spread" onClick={()=>go('Profile','Training')}>{schedule}<ChevronRight size={17}/></button>
        <details className="list-item"><summary>Equipment for this plan<small>{data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</small></summary>
         {data.equipment.map(item=><label className="check" key={item.id}><input type="checkbox" checked={!excludedGear.includes(item.id)} onChange={event=>{
          const checked=event.target.checked;
@@ -175,7 +186,21 @@ function App(){
        {preview&&'reason' in preview&&<p>{preview.reason}</p>}
        {draft?<p className="muted">{draft.notes.split(' · ').at(-1)}</p>:<p className="muted">{program?.sessions.length} sessions · {windowLabel}</p>}
        {preview&&preview.setups.length>0&&<p className="muted">Matched {preview.setups.length} new exercise setups to your gym equipment.</p>}
-       {(draft??program)!.sessions.map(template=><details className="list-item" key={template.id}><summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises</small></summary>{template.exercises.length?template.exercises.map(item=><div className="spread line exercise-row" key={item.exerciseId}><span><span>{nameFor(item.exerciseId)}</span><small className="block">{(data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding)?.bindingName}</small></span><small>{item.sets} × {item.repRange.join('–')} {workUnit(exerciseFor(item.exerciseId))}</small></div>):<p className="muted">No eligible exercise bindings for this session.</p>}</details>)}
+       {(draft??program)!.sessions.map((template,index)=><details className="list-item" key={template.id}>
+        <summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises · ~{review?.minutes[index]} min{template.restAfter?' · '+template.restAfter+' rest days after':''}</small></summary>
+        {template.exercises.length?template.exercises.map((item,position)=>{
+         const exercise=exerciseFor(item.exerciseId);
+         const binding=data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding;
+         return <div className="line" key={position}>
+          <strong>{position+1}. <span>{exercise?.name??item.exerciseId}</span></strong>
+          <small className="block">{exercise?.primaryMuscles.map(muscleLabel).join(', ')} · {binding?.bindingName??'Bodyweight floor space'}</small>
+          <p>{item.sets} × {item.repRange.join('–')} {workUnit(exercise)} · {item.restSec}s rest</p>
+          <small>{review?.reasons.get(review.key(template,position))}</small>
+         </div>;
+        }):<p className="muted">No eligible exercise fits this session and time limit.</p>}
+       </details>)}
+       {review&&<RoutinePanel review={review} program={(draft??program)!} changes={preview&&'changes' in preview?preview.changes:undefined} original={preview&&'original' in preview?preview.original:undefined}/>}
+       {!draft&&<RecoveryCheck key={profile.id} profile={profile}/>}
        {error&&<p className="notice" role="alert">{error}</p>}
        {draft?.sessions.some(template=>!template.exercises.length)&&<p className="muted">This split has a session without matching equipment. Select more equipment or another split.</p>}
        {draft?<div className="action-row"><button className="quiet" onClick={()=>setDraft(undefined)}>Change options</button><button className="primary" disabled={draft.sessions.some(template=>!template.exercises.length)} onClick={approve}>{program?'Create proposal':'Approve program'}</button></div>:
@@ -194,7 +219,7 @@ function App(){
      <section className="intro"><h1>Profile</h1></section>
      <SectionNav label="Profile sections" items={sections.Profile} current={section} onChange={item=>go('Profile',item)}/>
      {section==='Training'&&<>
-      <ProfileForm profile={profile} onSave={()=>go('Home')}/>
+      <ProfileForm profile={profile} bindings={data.bindings} onSave={()=>{setDraft(undefined);setShowGenerator(false);setSplit(undefined);go('Home')}}/>
       <details className="panel"><summary>Training restrictions and engine details</summary><div className="stack disclosure-body"><EngineKnowledge {...data} profile={profile}/></div></details>
      </>}
      {section==='Data'&&<DataPanel lastBackupAt={data.settings?.lastBackupAt} onReset={reset}/>}

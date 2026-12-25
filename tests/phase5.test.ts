@@ -11,10 +11,11 @@ const program:Program={id:'pg-1',version:1,split:'Full Body',approvalState:'appr
 const set:SetRecord={id:'set-1',sessionId:'session-1',exerciseId:'EX001',bindingId:'B001',unit:'kg',recordingMode:'total',weightMagnitude:30,reps:11,rir:2,setType:'working',completed:true,notes:'=untrusted',timestamp};
 test('backup round trip preserves IDs, photos, and history through overwrite',async()=>{
  const source=new ForgeDB('backup-source'),target=new ForgeDB('backup-target');
- await saveProfile(profile,source,seed);
+ const preferences:Profile={...profile,cycleRest:[1,1,1],maxMinutes:45,priorityOrder:['upperChest','biceps'],indirectWeight:.25,preferredBindings:['B001'],recovery:{date:timestamp,fatigue:false,sore:['quads']}};
+ await saveProfile(preferences,source,seed);
  await saveProfile({...profile,username:'Other'},target);
  await source.programs.add(program);
- const extra:Program={...program,id:'pg-2',split:'Arnold',approvalState:'archived',sessions:[{...program.sessions[0],focus:'Chest & back'}]};
+ const extra:Program={...program,id:'pg-2',split:'Arnold',approvalState:'archived',sessions:[{...program.sessions[0],focus:'Chest & back',restAfter:1}]};
  await source.programs.add(extra);
  await source.sessions.add({id:'session-1',programId:program.id,templateId:'tpl',startedAt:timestamp,endedAt:timestamp,status:'completed',notes:''});
  await source.sets.add(set);
@@ -28,6 +29,7 @@ test('backup round trip preserves IDs, photos, and history through overwrite',as
  await replaceBackup(backup,target);
  assert.deepEqual(await target.sets.get(set.id),set);
  assert.deepEqual(await target.programs.get(extra.id),extra);
+ assert.deepEqual(await target.profiles.get(profile.id),preferences);
  assert.equal((await target.sessions.get(set.sessionId))?.programId,program.id);
  assert.equal((await target.bindings.get(set.bindingId))?.exerciseId,set.exerciseId);
  assert.equal(await (await target.photos.get('photo'))?.blob.text(),'bytes');

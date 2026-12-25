@@ -1,6 +1,8 @@
 import {equipmentLibrary,exerciseLibrary} from './catalog';
 import type {ForgeDB} from './db';
 import {generateProgram} from './engine';
+import {trainingHistory} from './planning-history';
+import type {WorkoutState} from './training';
 import type {Equipment,Exercise,ExerciseMachineBinding,InjuryRecord,Profile,Program,SetRecord,Split,WorkoutSession} from './model';
 
 export interface GymSetup {exercise:Exercise;binding:ExerciseMachineBinding}
@@ -99,12 +101,13 @@ export function gymExerciseSetups(inventory:Equipment[],existing:ExerciseMachine
 
 export interface GymData {
  equipment:Equipment[];exercises:Exercise[];bindings:ExerciseMachineBinding[];injuries:InjuryRecord[];sessions:WorkoutSession[];sets:SetRecord[];
+ workoutStates?:WorkoutState[];
 }
 export function prepareGymPlan(profile:Profile,data:GymData,selectedIds?:string[],reported:string[]=[]){
  const inventory=selectedIds===undefined?data.equipment:data.equipment.filter(item=>selectedIds.includes(item.id));
  const selected=new Set(inventory.map(item=>item.id));
  const exercisesById=new Map(data.exercises.map(exercise=>[exercise.id,exercise]));
- const avoided=new Set([...reported,...data.injuries.filter(injury=>injury.status!=='historical').flatMap(injury=>injury.avoidExercises)]);
+ const avoided=new Set([...reported,...data.sets.filter(set=>set.discomfort).map(set=>set.exerciseId),...data.injuries.filter(injury=>injury.status!=='historical').flatMap(injury=>injury.avoidExercises)]);
  const restrictedBindings=data.bindings.filter(binding=>avoided.has(binding.exerciseId));
  const restrictedMatch=(exercise:Exercise,binding:ExerciseMachineBinding)=>restrictedBindings.some(existing=>{
   if(existing.equipmentId!==binding.equipmentId)return false;
@@ -120,8 +123,10 @@ export function prepareGymPlan(profile:Profile,data:GymData,selectedIds?:string[
  const setups=gymExerciseSetups(inventory,data.bindings).filter(({exercise,binding})=>!avoided.has(exercise.id)&&!restrictedMatch(exercise,binding));
  const exercises=[...new Map([...setups.map(setup=>setup.exercise),...data.exercises].map(exercise=>[exercise.id,exercise])).values()];
  const available=[...bindings,...setups.map(setup=>setup.binding)];
- return {exercises,generate:(split:Exclude<Split,'Custom'>,preferences=profile):GymPlanPreview=>{
-  const program=generateProgram(preferences,split,exercises,available,data.injuries,data.sessions,data.sets);
+ const history=trainingHistory(profile,exercises,available,data.sessions,data.sets,data.workoutStates);
+ const injuries=avoided.size?[...data.injuries,{id:'reported',area:'',muscleOrJoint:'',date:'',status:'current' as const,discomfortMovements:[],avoidExercises:[...avoided],notes:''}]:data.injuries;
+ return {exercises,available,history,injuries,setups,generate:(split:Exclude<Split,'Custom'>,preferences=profile):GymPlanPreview=>{
+  const program=generateProgram(preferences,split,exercises,available,injuries,data.sessions,data.sets,history);
   const used=new Set(program.sessions.flatMap(session=>session.exercises.map(item=>item.bindingId)));
   return {program,setups:setups.filter(setup=>used.has(setup.binding.id))};
  }};

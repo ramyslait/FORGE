@@ -2,15 +2,19 @@ import {floorCrunch,floorCrunchBinding} from './floor-crunch';
 import {id,muscles,muscleLabel,now,type Exercise,type ExerciseMachineBinding,type InjuryRecord,type Profile,type Program,type Split,type WorkoutSession,type SetRecord} from './model';
 
 import {splitDays} from './splits';
+import {cycleDays,dayIndex,duration,sessionCount} from './cycle';
+import {importance,priorities,trainingHistory,type HistoryByMachine} from './planning-history';
 export {splits,weekdayNames} from './splits';
 const experienceRank={beginner:0,intermediate:1,advanced:2};
 
-export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,exercises:Exercise[],bindings:ExerciseMachineBinding[],injuries:InjuryRecord[],sessions:WorkoutSession[]=[],records:SetRecord[]=[]):Program {
+export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,exercises:Exercise[],bindings:ExerciseMachineBinding[],injuries:InjuryRecord[],sessions:WorkoutSession[]=[],records:SetRecord[]=[],history:HistoryByMachine=trainingHistory(profile,exercises,bindings,sessions,records)):Program {
  const eligible=(exercise:Exercise)=>experienceRank[exercise.difficulty]<=experienceRank[profile.experience]
   && exercise.movementPattern!=='Conditioning'
   && !injuries.some(injury=>injury.status!=='historical'&&(injury.avoidExercises.includes(exercise.id)||injury.discomfortMovements.includes(exercise.movementPattern)||exercise.primaryMuscles.some(muscle=>muscle===injury.muscleOrJoint)));
- const allowed=exercises.filter(exercise=>eligible(exercise)&&bindings.some(binding=>binding.exerciseId===exercise.id));
- const confirmed=(exercise:Exercise)=>exercise===floorCrunch||bindings.some(binding=>binding.exerciseId===exercise.id&&binding.configurationConfirmed);
+ const bound=new Set(bindings.map(binding=>binding.exerciseId));
+ const allowed=exercises.filter(exercise=>eligible(exercise)&&bound.has(exercise.id));
+ const confirmedIds=new Set(bindings.filter(binding=>binding.configurationConfirmed).map(binding=>binding.exerciseId));
+ const confirmed=(exercise:Exercise)=>exercise===floorCrunch||confirmedIds.has(exercise.id);
  const useFloorCrunch=profile.musclePriorities.abs==='high'&&eligible(floorCrunch)&&!allowed.some(exercise=>exercise.primaryMuscles.includes('abs')&&confirmed(exercise));
  const priorityChoices=useFloorCrunch?[...allowed,floorCrunch]:allowed;
  const days=splitDays[split];
@@ -19,12 +23,15 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
  const recentIds=new Set(recent.map(session=>session.id));
  const hardSessions=new Set(records.filter(set=>recentIds.has(set.sessionId)&&set.completed&&set.setType==='working'&&set.rir===0).map(set=>set.sessionId));
  const sets=profile.experience==='beginner'||profile.goal==='cut'||hardSessions.size>=2?2:3;
- const priority={low:-1,normal:0,high:1};
- const score=(exercise:Exercise)=>exercise.primaryMuscles.reduce((sum,muscle)=>sum+priority[profile.musclePriorities[muscle]],0);
+ const order=priorities(profile);
+ const score=(exercise:Exercise)=>importance(profile,exercise,order);
  const byExercise=new Map<string,ExerciseMachineBinding>();
  const logCounts=new Map<string,number>();
  for(const set of records)if(set.completed&&set.setType==='working')logCounts.set(set.bindingId,(logCounts.get(set.bindingId)??0)+1);
- const bindingRank=(binding:ExerciseMachineBinding)=>Number(binding.configurationConfirmed)*2+Number((logCounts.get(binding.id)??0)>0);
+ const bindingRank=(binding:ExerciseMachineBinding)=>{
+  const prior=history.get(binding.id);
+  return Number(binding.configurationConfirmed)*8+Number(prior?.preferred)*3+Number(prior?.improving)*2+Number(prior?.successful)+Number((logCounts.get(binding.id)??0)>0);
+ };
  for(const binding of bindings){
   const current=byExercise.get(binding.exerciseId);
   if(!current||bindingRank(binding)>bindingRank(current))byExercise.set(binding.exerciseId,binding);
@@ -35,11 +42,20 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   const equipment=byExercise.get(exercise.id)?.equipmentId;
   return equipment?equipment+':'+exercise.movementPattern+':'+[...exercise.primaryMuscles].sort().join(','):exercise.id;
  };
- const rank=(a:Exercise,b:Exercise)=>score(b)-score(a)||Number(hasHistory(b))-Number(hasHistory(a))||Number(isGymMatch(b))-Number(isGymMatch(a))||a.id.localeCompare(b.id);
- const selections=Array.from({length:profile.daysPerWeek},(_,slot)=>{
+ const preference=(exercise:Exercise)=>{
+  const prior=history.get(byExercise.get(exercise.id)?.id??'');
+  return Number(prior?.preferred)*4+Number(prior?.improving)*2+Number(prior?.successful);
+ };
+ const rank=(a:Exercise,b:Exercise)=>score(b)-score(a)||preference(b)-preference(a)||Number(hasHistory(b))-Number(hasHistory(a))||Number(isGymMatch(b))-Number(isGymMatch(a))||a.id.localeCompare(b.id);
+ const selections=Array.from({length:sessionCount(profile)},(_,slot)=>{
   const patterns=days[slot%days.length].patterns;
   const ranked=allowed.filter(exercise=>!patterns.length||patterns.includes(exercise.movementPattern)).sort(rank);
-  const distinct=patterns.flatMap(pattern=>{const options=ranked.filter(item=>item.movementPattern===pattern);return options.length?[options[slot%options.length]]:[]});
+  const distinct=patterns.flatMap(pattern=>{
+   const options=ranked.filter(item=>item.movementPattern===pattern);
+   if(!options.length)return [];
+   const best=options[0];
+   return [score(best)>0||preference(best)?best:options[slot%options.length]];
+  });
   const used=new Set(distinct.map(equipmentSlot));
   const accessories=ranked.filter(exercise=>{
    const slot=equipmentSlot(exercise);
@@ -47,9 +63,15 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
    used.add(slot);
    return true;
   });
-  return [...distinct,...accessories].slice(0,5);
+  const choices=[...distinct,...accessories];
+  const unique=new Set<string>();
+  return choices.filter(item=>{
+   const key=item.movementPattern+':'+[...item.primaryMuscles].sort().join(',');
+   if(unique.has(key))return false;
+   unique.add(key);return true;
+  }).slice(0,5);
  });
- const priorities=muscles.filter(muscle=>profile.musclePriorities[muscle]==='high');
+
  const direct=(muscle:typeof muscles[number])=>selections.filter(selected=>selected.some(exercise=>exercise.primaryMuscles.includes(muscle)));
  const reserveSlot=(muscle:typeof muscles[number])=>{
   const candidate=priorityChoices.filter(exercise=>exercise.primaryMuscles.includes(muscle))
@@ -63,7 +85,7 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   for(const {selected} of available){
    if(selected.length<5){selected.push(candidate);return true}
    let replace=selected.length-1;
-   while(replace>0&&selected[replace].primaryMuscles.some(region=>priorities.includes(region)&&direct(region).length===1
+   while(replace>0&&selected[replace].primaryMuscles.some(region=>order.includes(region)&&direct(region).length===1
     &&!selected.some((other,position)=>position!==replace&&other.primaryMuscles.includes(region))))replace--;
    if(replace===0)continue;
    selected.splice(replace,1,candidate);
@@ -71,20 +93,36 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   }
   return false;
  };
- for(const muscle of priorities)if(!direct(muscle).length)reserveSlot(muscle);
- if(priorities.includes('abs')&&direct('abs').length===1&&selections.length>1)reserveSlot('abs');
- const missed=priorities.filter(muscle=>!direct(muscle).length);
- const priorityNote=missed.length?' No direct work could be scheduled for '+missed.map(muscleLabel).join(', ')+'.':'';
- const floorNote=useFloorCrunch&&selections.some(selected=>selected.includes(floorCrunch))?' Floor crunch provides direct abs work with no equipment.':'';
+ for(const muscle of order)if(!direct(muscle).length)reserveSlot(muscle);
+ if(order.includes('abs')&&direct('abs').length===1&&selections.length>1)reserveSlot('abs');
+ const byId=new Map([...priorityChoices].map(item=>[item.id,item]));
  const templates=selections.map((selected,slot)=>{
   const day=days[slot%days.length];
-  return {id:id(),focus:day.name,weekday:weekdays[slot],rotationSlot:weekdays[slot]===undefined?slot-weekdays.length:undefined,
-   exercises:selected.map((exercise,order)=>{
+  const ordered=selected.sort((a,b)=>Number(a===floorCrunch)-Number(b===floorCrunch)||score(b)-score(a)||preference(b)-preference(a));
+  const template:import('./model').SessionTemplate={id:id(),focus:day.name,restAfter:profile.cycleRest?.[slot],weekday:weekdays[slot],rotationSlot:weekdays[slot]===undefined?slot-weekdays.length:undefined,
+   exercises:ordered.map((exercise,order)=>{
     const strength=day.strength&&profile.experience!=='beginner'&&order<2&&['Horizontal push','Horizontal pull','Knee dominant','Hip dominant'].includes(exercise.movementPattern)&&exercise.measure!=='seconds';
-    return {exerciseId:exercise.id,bindingId:exercise===floorCrunch?floorCrunchBinding.id:byExercise.get(exercise.id)?.id,sets,repRange:strength?[5,8] as [number,number]:exercise.suggestedRepRange,restSec:strength?Math.max(120,exercise.suggestedRestSec):exercise.suggestedRestSec,order};
+    const bindingId=exercise===floorCrunch?floorCrunchBinding.id:byExercise.get(exercise.id)?.id;
+    const prior=history.get(bindingId??'');
+    const keep=prior?.successful?prior.plan:undefined;
+    const caution=hardSessions.size>=2||profile.goal==='cut';
+    const count=score(exercise)<0?Math.max(1,sets-1):score(exercise)>0&&!caution?Math.max(3,sets):sets;
+    return {exerciseId:exercise.id,bindingId,sets:keep?.sets??count,repRange:keep?.repRange??(strength?[5,8] as [number,number]:exercise.suggestedRepRange),restSec:keep?.restSec??(strength?Math.max(120,exercise.suggestedRestSec):exercise.suggestedRestSec),order};
    })};
+  if(profile.maxMinutes)while(template.exercises.length>1&&duration(template,byId)>profile.maxMinutes)template.exercises.pop();
+  if(profile.maxMinutes&&duration(template,byId)>profile.maxMinutes)template.exercises=[];
+  return template;
  });
- return {id:id(),version:1,split,sessions:templates,approvalState:'draft',createdAt:now(),notes:'PLAN_GENERATED · '+split+' across '+profile.daysPerWeek+' days using available bindings, your experience, goal, muscle priorities and movement restrictions. '+(hardSessions.size>=2?'Two recent sessions included working sets at 0 RIR. ':'')+sets+' working sets per movement.'+floorNote+priorityNote};
+ const missed=order.filter(muscle=>!templates.some(template=>template.exercises.some(item=>byId.get(item.exerciseId)?.primaryMuscles.includes(muscle))));
+ const priorityNote=missed.length?' No direct work could be scheduled for '+missed.map(muscleLabel).join(', ')+'.':'';
+ const floorNote=useFloorCrunch&&templates.some(template=>template.exercises.some(item=>item.exerciseId===floorCrunch.id))?' Floor crunch provides direct abs work with no equipment.':'';
+ const schedule=profile.cycleRest?templates.length+' workouts in '+cycleDays(profile.cycleRest)+' days':profile.daysPerWeek+' days per week';
+ return {id:id(),version:1,split,sessions:templates,approvalState:'draft',createdAt:now(),notes:'PLAN_GENERATED · '+split+' across '+schedule+' using available bindings, your experience, goal, muscle priorities and movement restrictions. '+(hardSessions.size>=2?'Two recent sessions included working sets at 0 RIR. ':'')+floorNote+priorityNote};
+}
+export function restRemaining(program:Program,sessions:WorkoutSession[],date=new Date()){
+ const latest=sessions.filter(item=>item.programId===program.id&&item.status==='completed'&&Date.parse(item.startedAt)<=date.getTime()).sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
+ const rest=program.sessions.find(item=>item.id===latest?.templateId)?.restAfter;
+ return latest&&rest?Math.max(0,rest+1-(dayIndex(date)-dayIndex(new Date(latest.startedAt)))):0;
 }
 export function nextTemplate(program:Program,sessions:WorkoutSession[],date=new Date()){
  const completed=sessions.filter(session=>session.programId===program.id&&session.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt));

@@ -104,3 +104,24 @@ export function alternatives(exercise:Exercise,exercises:Exercise[],bindings:Exe
   reason:'Same movement pattern on a confirmed binding.'
  }))).sort((a,b)=>b.score-a.score||a.exercise.name.localeCompare(b.exercise.name)||a.binding.id.localeCompare(b.binding.id));
 }
+
+export function performance(binding:ExerciseMachineBinding,sets:SetRecord[],sessions:WorkoutSession[],exercise?:Exercise){
+ const timed=workUnit(exercise)==='seconds';
+ const same=bindingHistory(binding,sets);
+ const ids=new Set(sessions.filter(session=>session.status==='completed').map(session=>session.id));
+ const grouped=new Map<string,SetRecord[]>();
+ for(const set of same.filter(set=>completedWork(set)&&ids.has(set.sessionId))){
+  const existing=grouped.get(set.sessionId)??[];existing.push(set);grouped.set(set.sessionId,existing);
+ }
+ const result=(set:SetRecord)=>timed?set.reps:set.weightMagnitude*(1+set.reps/30);
+ const samples=[...grouped].map(([sessionId,work])=>{
+  const best=[...work].sort((a,b)=>result(b)-result(a))[0];
+  return {sessionId,best,estimate:result(best),count:work.length};
+ });
+ if(samples.length<2)return {state:'Insufficient data',reason:'Complete two workouts with working sets on this binding.',samples,delta:undefined};
+ const [latest,previous]=samples;
+ if(timed&&latest.best.weightMagnitude!==previous.best.weightMagnitude)return {state:'Insufficient data',reason:'Complete two holds using the same added load to compare durations.',samples,delta:undefined};
+ const delta=previous.estimate>0?(latest.estimate/previous.estimate-1)*100:undefined;
+ const state=delta===undefined?'Insufficient data':delta>1?'Improving':delta< -1?'Declining':'Stagnating';
+ return {state,reason:delta===undefined?'Two sessions with positive resistance are required.':timed?'Compares the longest working holds in the last two sessions.':'Compares the best rep-adjusted working set in the last two sessions on this machine.',samples,delta};
+}

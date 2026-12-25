@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {ArrowRight,Check,Timer} from 'lucide-react';
 import {sessionName} from './splits';
+import {restRemaining} from './engine';
 import {db} from './db';
 import {workUnit} from './catalog';
 import {BindingForm} from './inventory';
@@ -21,10 +22,12 @@ export function WorkoutPicker({data,program,next,selectedId,onChoose,onStart}:Wo
  const [open,setOpen]=useState(false);
  const choices=program.sessions.filter(item=>item.exercises.length);
  const selected=choices.find(item=>item.id===selectedId)??next;
+ const rest=restRemaining(program,data.sessions);
  const names=(session:SessionTemplate)=>session.exercises.map(item=>data.exercises.find(exercise=>exercise.id===item.exerciseId)?.name??item.exerciseId);
  return <>
   <div>
-   <p className="eyebrow">{selected===next?'Recommended workout':'Your choice'}</p>
+   <p className="eyebrow">{rest?'Rest recommended today':selected===next?'Recommended workout':'Your choice'}</p>
+   {rest>0&&<p className="muted">{rest} {rest===1?'day':'days'} until the next planned workout. You can still train today.</p>}
    <h2>{sessionName(selected,program)}</h2>
    <p className="muted">{program.split} · {selected.exercises.length} exercises</p>
   </div>
@@ -37,7 +40,7 @@ export function WorkoutPicker({data,program,next,selectedId,onChoose,onStart}:Wo
      setOpen(false);
      window.scrollTo(0,0);
     }}>
-     <span>{sessionName(item,program)}{item===next&&<small className="block">Recommended</small>}
+     <span>{sessionName(item,program)}{item===next&&<small className="block">{rest?'Next after rest':'Recommended'}</small>}
       <small className="block">{names(item).join(' · ')}</small>
      </span>
      {item===selected&&<Check size={18}/>}

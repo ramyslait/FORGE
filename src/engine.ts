@@ -4,6 +4,8 @@ import {id,muscles,muscleLabel,now,type Exercise,type ExerciseMachineBinding,typ
 import {splitDays} from './splits';
 import {cycleDays,dayIndex,duration,sessionCount} from './cycle';
 import {importance,priorities,trainingHistory,type HistoryByMachine} from './planning-history';
+import {exerciseOrder} from './exercise-order';
+import {isCompound,movement} from './movement';
 export {splits,weekdayNames} from './splits';
 const experienceRank={beginner:0,intermediate:1,advanced:2};
 
@@ -46,7 +48,7 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   const prior=history.get(byExercise.get(exercise.id)?.id??'');
   return Number(prior?.preferred)*4+Number(prior?.improving)*2+Number(prior?.successful);
  };
- const rank=(a:Exercise,b:Exercise)=>score(b)-score(a)||preference(b)-preference(a)||Number(hasHistory(b))-Number(hasHistory(a))||Number(isGymMatch(b))-Number(isGymMatch(a))||a.id.localeCompare(b.id);
+ const rank=(a:Exercise,b:Exercise)=>score(b)-score(a)||preference(b)-preference(a)||Number(hasHistory(b))-Number(hasHistory(a))||Number(isCompound(b))-Number(isCompound(a))||Number(isGymMatch(b))-Number(isGymMatch(a))||a.id.localeCompare(b.id);
  const selections=Array.from({length:sessionCount(profile)},(_,slot)=>{
   const patterns=days[slot%days.length].patterns;
   const ranked=allowed.filter(exercise=>!patterns.length||patterns.includes(exercise.movementPattern)).sort(rank);
@@ -54,7 +56,8 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
    const options=ranked.filter(item=>item.movementPattern===pattern);
    if(!options.length)return [];
    const best=options[0];
-   return [score(best)>0||preference(best)?best:options[slot%options.length]];
+   const compounds=options.filter(isCompound);
+   return [score(best)>0||preference(best)?best:compounds.length?compounds[slot%compounds.length]:options[slot%options.length]];
   });
   const used=new Set(distinct.map(equipmentSlot));
   const accessories=ranked.filter(exercise=>{
@@ -66,7 +69,7 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   const choices=[...distinct,...accessories];
   const unique=new Set<string>();
   return choices.filter(item=>{
-   const key=item.movementPattern+':'+[...item.primaryMuscles].sort().join(',');
+   const key=movement(item)+':'+[...item.primaryMuscles].sort().join(',');
    if(unique.has(key))return false;
    unique.add(key);return true;
   }).slice(0,5);
@@ -98,17 +101,21 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
  const byId=new Map([...priorityChoices].map(item=>[item.id,item]));
  const templates=selections.map((selected,slot)=>{
   const day=days[slot%days.length];
-  const ordered=selected.sort((a,b)=>Number(a===floorCrunch)-Number(b===floorCrunch)||score(b)-score(a)||preference(b)-preference(a));
   const template:import('./model').SessionTemplate={id:id(),focus:day.name,restAfter:profile.cycleRest?.[slot],weekday:weekdays[slot],rotationSlot:weekdays[slot]===undefined?slot-weekdays.length:undefined,
-   exercises:ordered.map((exercise,order)=>{
-    const strength=day.strength&&profile.experience!=='beginner'&&order<2&&['Horizontal push','Horizontal pull','Knee dominant','Hip dominant'].includes(exercise.movementPattern)&&exercise.measure!=='seconds';
+   exercises:selected.map((exercise,order)=>{
     const bindingId=exercise===floorCrunch?floorCrunchBinding.id:byExercise.get(exercise.id)?.id;
     const prior=history.get(bindingId??'');
     const keep=prior?.successful?prior.plan:undefined;
     const caution=hardSessions.size>=2||profile.goal==='cut';
     const count=score(exercise)<0?Math.max(1,sets-1):score(exercise)>0&&!caution?Math.max(3,sets):sets;
-    return {exerciseId:exercise.id,bindingId,sets:keep?.sets??count,repRange:keep?.repRange??(strength?[5,8] as [number,number]:exercise.suggestedRepRange),restSec:keep?.restSec??(strength?Math.max(120,exercise.suggestedRestSec):exercise.suggestedRestSec),order};
+    return {exerciseId:exercise.id,bindingId,sets:keep?.sets??count,repRange:keep?.repRange??exercise.suggestedRepRange,restSec:keep?.restSec??exercise.suggestedRestSec,order};
    })};
+  template.exercises=exerciseOrder(profile,template.exercises,byId,history).map((item,order)=>{
+   const exercise=byId.get(item.exerciseId)!;
+   const prior=history.get(item.bindingId??'');
+   const strength=day.strength&&profile.experience!=='beginner'&&order<2&&isCompound(exercise)&&exercise.measure!=='seconds'&&!(prior?.successful&&prior.plan);
+   return {...item,order,...(strength?{repRange:[5,8] as [number,number],restSec:Math.max(120,item.restSec)}:{})};
+  });
   if(profile.maxMinutes)while(template.exercises.length>1&&duration(template,byId)>profile.maxMinutes)template.exercises.pop();
   if(profile.maxMinutes&&duration(template,byId)>profile.maxMinutes)template.exercises=[];
   return template;

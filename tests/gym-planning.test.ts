@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {queueProposal,resolveProposal} from '../src/adaptation';
-import {equipmentLibrary} from '../src/catalog';
+import {equipmentLibrary,exerciseLibrary} from '../src/catalog';
+import {machineCatalog,machineOptions,equivalence} from '../src/machine-catalog';
+import {addMachines,saveMachineSetup} from '../src/machine-store';
+import {recommendation} from '../src/training';
 import {ForgeDB} from '../src/db';
 import {gymExerciseSetups,previewGymPlan,storeGymSetups} from '../src/gym-planning';
 import {muscles,type Equipment,type Profile} from '../src/model';
@@ -15,6 +18,63 @@ const rope=family('FAMILY-cable-high-pulley-with-rope','gym-rope');
 const unspecificCurl={...seed.equipment[8],name:'Leg Curl Machine',id:'unknown-curl'};
 const importedIncline={...seed.equipment[0],name:'Incline Chest Press Machine',id:'imported-incline'};
 const data={equipment:[incline,rope,unspecificCurl,importedIncline],exercises:[],bindings:[],injuries:[],sessions:[],sets:[]};
+
+test('machine catalog merges installed families but keeps distinct physical machines and custom setups',()=>{
+ const copy={...incline,id:'incline-b',name:'North gym'};
+ const custom={...incline,id:'custom',catalogFamilyId:undefined,name:'Apex 7',manufacturer:'Apex'};
+ const rows=machineCatalog([incline,copy,custom]);
+ assert.equal(rows.filter(row=>row.available).length,3);
+ assert.ok(!rows.some(row=>row.item.id===incline.catalogFamilyId));
+ assert.ok(rows.some(row=>row.item.id==='FAMILY-plate-loaded-seated-incline-chest-press'));
+ const current=gymExerciseSetups([incline],[])[0];
+ const matches=machineOptions({...data,equipment:[incline,copy,custom]},current.exercise,current.binding);
+ assert.equal(matches.find(item=>item.item.id===copy.id)?.match,'Direct');
+ assert.equal(matches.find(item=>item.item.id===custom.id)?.match,'Compatible');
+ assert.equal(matches.find(item=>item.item.id==='FAMILY-plate-loaded-seated-incline-chest-press')?.match,'Compatible');
+ assert.equal(matches.find(item=>item.item.id==='FAMILY-selectorized-chest-press')?.match,'Different');
+ const restricted=machineOptions({...data, equipment:[incline,copy],injuries:[{id:'injury',area:'Chest',muscleOrJoint:'upperChest',date:profile.createdAt,status:'current',discomfortMovements:[],avoidExercises:[],notes:''}]},current.exercise,current.binding);
+ assert.ok(restricted.every(row=>row.match==='Different'));
+});
+
+test('substitutions match movement purpose, not just a pattern or an exercise name',()=>{
+ const ex=(name:string)=>exerciseLibrary.find(item=>item.id==='LIB-'+name)!;
+ const match=(a:string,b:string)=>equivalence(ex(a),ex(b)).match;
+ assert.equal(match('t-bar-row-supported-machine','machine-row-chest-supported'),'Compatible');
+ assert.equal(match('machine-pulldown-selectorized','lat-pulldown-neutral'),'Compatible');
+ assert.equal(match('leg-press-horizontal','leg-press-vertical'),'Compatible');
+ assert.equal(match('machine-chest-press-flat','seated-chest-press-horizontal-press-weight-stack'),'Compatible');
+ assert.equal(match('machine-chest-press-flat','pec-deck-flat'),'Different');
+ assert.equal(match('machine-chest-press-incline','machine-chest-press-flat'),'Different');
+ assert.equal(match('leg-press-horizontal','leg-extension-seated'),'Different');
+ assert.equal(match('machine-pulldown-selectorized','straight-arm-pulldown-rope'),'Different');
+});
+
+test('selecting another machine leaves the previous binding, sets and suggested load intact',async()=>{
+ const store=new ForgeDB('machine-switch-test');
+ try{
+  const family=equipmentLibrary.find(item=>item.id===incline.catalogFamilyId)!;
+  const selected={item:family,available:false};
+  const first=gymExerciseSetups([family],[])[0];
+  const original=await saveMachineSetup(selected,first.exercise,{...first.binding,configurationConfirmed:true},store);
+  await addMachines([selected],'kg',store);
+  assert.equal(await store.equipment.count(),1);
+  const other={...family,id:'machine-b',name:'Another incline',isBuiltin:false};
+  await store.equipment.add(other);
+  const set={id:'old',sessionId:'earlier',exerciseId:first.exercise.id,bindingId:original.id,weightMagnitude:60,unit:original.unit,recordingMode:original.recordingMode,reps:10,rir:2,completed:true,setType:'working' as const,notes:'',timestamp:profile.createdAt};
+  await store.sets.add(set);
+  const next=await saveMachineSetup({item:other,available:true},first.exercise,{...original,equipmentId:other.id,bindingName:other.name,configurationConfirmed:true},store);
+  assert.notEqual(next.id,original.id);
+  assert.deepEqual(await store.bindings.get(original.id),original);
+  assert.deepEqual(await store.sets.toArray(),[set]);
+  const plan={exerciseId:first.exercise.id,sets:2,order:0,repRange:[8,12] as [number,number],restSec:90};
+  const load=(binding:typeof next)=>recommendation(binding,plan,'today',[set],[],[],false);
+  assert.equal(load(next).code,'ESTABLISH_BASELINE');
+  assert.equal(load(next).weight,undefined);
+  assert.equal(load(original).weight,60);
+  assert.equal((await saveMachineSetup({item:other,available:true},first.exercise,{...next,id:'repeat'},store)).id,next.id);
+  assert.equal(await store.bindings.count(),2);
+ }finally{await store.delete()}
+});
 
 test('matches known equipment without guessing an imported leg-curl orientation',()=>{
  const setups=gymExerciseSetups(data.equipment,[]);

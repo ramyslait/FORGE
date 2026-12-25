@@ -8,22 +8,19 @@ import {db} from './db';
 import type {GymSetup} from './gym-planning';
 import {id,muscleLabel,now,type Equipment,type Exercise,type ExerciseMachineBinding,type Program,type ProgramProposal,type SessionTemplate} from './model';
 import type {WorkoutState} from './training';
+import {equivalence,targetsSameMuscles} from './machine-catalog';
+import type {MachineData} from './machine-catalog';
+import {isRestricted} from './training';
+export {targetsSameMuscles} from './machine-catalog';
 
-type Catalog={exercises:Exercise[];bindings:ExerciseMachineBinding[];equipment?:Equipment[]};
+type Catalog=Omit<MachineData,'equipment'>&{equipment?:Equipment[]};
 
-export function targetsSameMuscles(current:Exercise,candidate:Exercise){
- const regions=new Set(current.primaryMuscles);
- const next=new Set(candidate.primaryMuscles);
- return regions.size>0?[...regions].every(muscle=>next.has(muscle)):
-  next.size===0&&current.movementPattern===candidate.movementPattern;
-}
-
-function PlanEditor({initial,exercises,bindings,equipment=[],onSave,saveLabel}:{initial:Program;onSave:(plan:Program)=>Promise<void>;saveLabel:string}&Catalog){
+function PlanEditor({initial,exercises,bindings,equipment=[],injuries=[],sets=[],onSave,saveLabel}:{initial:Program;onSave:(plan:Program)=>Promise<void>;saveLabel:string}&Catalog){
  const [draft,setDraft]=useState<Program>(structuredClone(initial));
  const [error,setError]=useState('');
  const [busy,setBusy]=useState(false);
  const [returnTo,setReturnTo]=useState('');
- const [setup,setSetup]=useState<{exercise:Exercise;apply:(binding:ExerciseMachineBinding)=>void}>();
+ const [setup,setSetup]=useState<{exercise:Exercise;existing?:ExerciseMachineBinding;apply:(binding:ExerciseMachineBinding,exercise:Exercise)=>void}>();
  const [configured,setConfigured]=useState<{exercise:Exercise;binding:ExerciseMachineBinding}[]>([]);
  const byId=new Map([...exerciseLibrary,...exercises,...configured.map(item=>item.exercise)].map(exercise=>[exercise.id,exercise]));
  const savedBindings=[...new Map([...bindings,...configured.map(item=>item.binding)].map(binding=>[binding.id,binding])).values()];
@@ -35,8 +32,8 @@ function PlanEditor({initial,exercises,bindings,equipment=[],onSave,saveLabel}:{
  };
  if(setup)return <section className="stack inner">
   <div className="spread"><h3>Set up {setup.exercise.name}</h3><button type="button" onClick={()=>setSetup(undefined)}>Back to plan</button></div>
-  <BindingForm exercise={setup.exercise} equipment={equipment} onSave={binding=>{
-   setConfigured(current=>[...current,{exercise:setup.exercise,binding}]);setup.apply(binding);setSetup(undefined);
+  <BindingForm exercise={setup.exercise} equipment={equipment} exercises={exercises} bindings={savedBindings} injuries={injuries} sets={sets} existing={setup.existing} chooseFirst onSave={(binding,exercise)=>{
+   setConfigured(current=>[...current,{exercise,binding}]);setup.apply(binding,exercise);setSetup(undefined);
   }}/>
  </section>;
  return <form className="stack inner" onSubmit={async event=>{
@@ -57,33 +54,28 @@ function PlanEditor({initial,exercises,bindings,equipment=[],onSave,saveLabel}:{
    </div>
    <label>Schedule<select value={template.weekday??''} onChange={event=>replace(index,{...template,weekday:event.target.value===''?undefined:Number(event.target.value)})}><option value="">Rotation</option>{weekdayNames.map((name,day)=><option value={day} key={name}>{name}</option>)}</select></label>
    {template.exercises.map((item,position)=>{
-    const exchange=(other:number)=>{const ordered=[...template.exercises];[ordered[position],ordered[other]]=[ordered[other],ordered[position]];replace(index,{...template,exercises:ordered})};
+    const exchange=(other:number)=>{const ordered=[...template.exercises];[ordered[position],ordered[other]]=[ordered[other],ordered[position]];replace(index,{...template,manualOrder:true,exercises:ordered})};
     const update=(patch:Partial<typeof item>)=>replace(index,{...template,exercises:template.exercises.map((entry,i)=>i===position?{...entry,...patch}:entry)});
     const current=byId.get(item.exerciseId);
-    const matches=(exercise:Exercise)=>!current||targetsSameMuscles(current,exercise);
+    const matches=(exercise:Exercise)=>(!current||targetsSameMuscles(current,exercise))&&!isRestricted(exercise,injuries)&&!sets.some(set=>set.exerciseId===exercise.id&&set.discomfort);
     const apply=(exercise:Exercise,binding:ExerciseMachineBinding)=>{
-     const useDefaults=!current||workUnit(current)!==workUnit(exercise);
+     const useDefaults=!current||workUnit(current)!==workUnit(exercise)||equivalence(current,exercise).match==='Different';
      update({bindingId:binding.id,exerciseId:exercise.id,...(useDefaults?{repRange:exercise.suggestedRepRange,restSec:exercise.suggestedRestSec}:{})});
     };
     return <div key={position} className="inner stack">
      {current&&<p className="muted">Targets {current.primaryMuscles.map(muscleLabel).join(', ')||current.movementPattern}</p>}
-     <label>Saved exercise binding<select value={item.bindingId??''} onChange={event=>{
-      const binding=savedBindings.find(item=>item.id===event.target.value);
-      const exercise=binding&&byId.get(binding.exerciseId);
-      if(binding&&exercise&&matches(exercise))apply(exercise,binding);
-     }}>
-      <option value="" disabled>Choose a binding</option>{savedBindings.map(binding=>{
-       const exercise=byId.get(binding.exerciseId);
-       return exercise&&matches(exercise)?<option key={binding.id} value={binding.id}>{exercise.name} · {binding.bindingName}</option>:null;
-      })}
-     </select></label>
-     <details><summary>{current?'Browse matching exercises':'Browse built-in exercises'}</summary>
+     {current&&<button type="button" onClick={()=>{
+      setReturnTo(template.id);
+      setSetup({exercise:current,existing:savedBindings.find(binding=>binding.id===item.bindingId),apply:(binding:ExerciseMachineBinding,exercise:Exercise)=>apply(exercise,binding)});
+     }}>Choose machine · {savedBindings.find(binding=>binding.id===item.bindingId)?.bindingName??'Select'}</button>}
+     <details><summary>{current?'Browse matching exercises':'Browse exercises'}</summary>
+      {current&&<p className="muted">Different movements may train the same muscle in a different way. Check the exercise before replacing it.</p>}
       <label>Exercise to set up<select value="" onChange={event=>{
        const exercise=byId.get(event.target.value);
        if(exercise&&matches(exercise)){
-        setReturnTo(template.id);setSetup({exercise,apply:binding=>apply(exercise,binding)});
+        setReturnTo(template.id);setSetup({exercise,apply:(binding:ExerciseMachineBinding,next:Exercise)=>apply(next,binding)});
        }
-      }}><option value="">Choose an exercise</option>{[...byId.values()].filter(matches).sort((a,b)=>a.name.localeCompare(b.name)).map(exercise=><option key={exercise.id} value={exercise.id}>{exercise.name} · {exercise.equipmentType}</option>)}</select></label>
+      }}><option value="">Choose an exercise</option>{[...byId.values()].filter(matches).sort((a,b)=>a.name.localeCompare(b.name)).map(exercise=><option key={exercise.id} value={exercise.id}>{exercise.name} · {exercise.equipmentType}{current&&equivalence(current,exercise).match==='Different'?' · Different movement':''}</option>)}</select></label>
      </details>
      <div className="columns"><label>Sets<input required type="number" min="1" max="20" value={item.sets||''} onChange={event=>update({sets:event.target.valueAsNumber})}/></label><label>Rest (seconds)<input required type="number" min="0" max="600" value={Number.isFinite(item.restSec)?item.restSec:''} onChange={event=>update({restSec:event.target.valueAsNumber})}/></label>
      <label>{workUnit(current)==='seconds'?'Min seconds':'Min reps'}<input required type="number" min="1" max={item.repRange[1]||100} value={item.repRange[0]||''} onChange={event=>update({repRange:[event.target.valueAsNumber,item.repRange[1]]})}/></label><label>{workUnit(current)==='seconds'?'Max seconds':'Max reps'}<input required type="number" min={item.repRange[0]||1} max="100" value={item.repRange[1]||''} onChange={event=>update({repRange:[item.repRange[0],event.target.valueAsNumber]})}/></label></div>
@@ -98,12 +90,12 @@ function PlanEditor({initial,exercises,bindings,equipment=[],onSave,saveLabel}:{
  </form>;
 }
 
-export function CustomProgram({program,exercises,bindings,equipment,onProposed}:{program:Program;onProposed?:()=>void}&Catalog){
+export function CustomProgram({program,onProposed,...catalog}:{program:Program;onProposed?:()=>void}&Catalog){
  const [open,setOpen]=useState(false);
  const [status,setStatus]=useState('');
  return <section className="panel stack">
   <div className="spread"><h2>Custom program</h2><button onClick={()=>setOpen(!open)}>{open?'Close editor':'Edit program'}</button></div>
-  {open&&<PlanEditor initial={program} exercises={exercises} bindings={bindings} equipment={equipment} saveLabel="Create proposal" onSave={async after=>{
+  {open&&<PlanEditor initial={program} {...catalog} saveLabel="Create proposal" onSave={async after=>{
    const queued=await queueProposal({id:id(),type:'Program reorganization',diff:{kind:'program',before:program,after},
     reason:'USER_PROGRAM_EDIT · You requested changes to the approved training program.',
     evidence:[`Approved version ${program.version} · ${new Date(program.createdAt).toLocaleDateString()}`],state:'pending',createdAt:now()});
@@ -129,7 +121,7 @@ function ProgramSnapshot({title,program,exercises,bindings}:{title:string;progra
  </details>;
 }
 
-function ProposalCard({proposal,exercises,bindings,equipment,readOnly=false,onProgramUpdated}:{proposal:ProgramProposal;readOnly?:boolean;onProgramUpdated?:()=>void}&Catalog){
+function ProposalCard({proposal,readOnly=false,onProgramUpdated,...catalog}:{proposal:ProgramProposal;readOnly?:boolean;onProgramUpdated?:()=>void}&Catalog){
  const diff=proposalDiff(proposal);
  const [modifying,setModifying]=useState(false);
  const [amount,setAmount]=useState(diff.kind==='volume'?String(diff.after):'');
@@ -149,27 +141,27 @@ function ProposalCard({proposal,exercises,bindings,equipment,readOnly=false,onPr
   <summary>{proposal.type}<small>{proposal.state} · {new Date(proposal.createdAt).toLocaleDateString()}</small></summary>
   <p>{proposal.reason.split(' · ').at(-1)}</p>
   {diff.kind==='volume'?<p>{muscleLabel(diff.muscle)} · {windowLabel(diff.window)} · {diff.before} → {diff.after} sets</p>:<>
-   <ProgramSnapshot title="Current" program={diff.before} exercises={exercises} bindings={bindings}/>
-   <ProgramSnapshot title="Proposed" program={diff.after} exercises={exercises} bindings={bindings}/>
+   <ProgramSnapshot title="Current" program={diff.before} {...catalog}/>
+   <ProgramSnapshot title="Proposed" program={diff.after} {...catalog}/>
   </>}
   <details><summary>Evidence</summary><ul>{proposal.evidence.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>
   {proposal.suppressionUntil&&<p className="muted">{proposal.state==='rejected'?'Suppressed until':'Remind on'} {new Date(proposal.suppressionUntil).toLocaleDateString()}</p>}
   {!readOnly&&proposal.state==='pending'&&<>
    <div className="chips"><button disabled={busy} className="primary" onClick={()=>decide('accepted')}>Accept</button><button disabled={busy} onClick={()=>decide('rejected')}>Reject</button><button disabled={busy} onClick={()=>setModifying(!modifying)}>Modify</button><button disabled={busy} onClick={()=>decide('later')}>Remind tomorrow</button></div>
    {modifying&&(diff.kind==='volume'?<form className="inner stack" onSubmit={event=>{event.preventDefault();void decide('modified',Number(amount))}}><label>Approved weekly target<input required type="number" min="0" max="99" step="0.25" value={amount} onChange={event=>setAmount(event.target.value)}/></label><button className="primary" disabled={busy}>Approve modified target</button></form>:
-    <PlanEditor initial={diff.after} exercises={exercises} bindings={bindings} equipment={equipment} saveLabel="Approve modified program" onSave={plan=>decide('modified',plan)}/>)}
+    <PlanEditor initial={diff.after} {...catalog} saveLabel="Approve modified program" onSave={plan=>decide('modified',plan)}/>)}
   </>}
   {error&&<p className="notice" role="alert">{error}</p>}
  </details>;
 }
 
-export function Proposals({proposals,exercises,bindings,equipment,audit=false,onProgramUpdated}:{proposals:ProgramProposal[];audit?:boolean;onProgramUpdated?:()=>void}&Catalog){
+export function Proposals({proposals,audit=false,onProgramUpdated,...catalog}:{proposals:ProgramProposal[];audit?:boolean;onProgramUpdated?:()=>void}&Catalog){
  const visible=visibleProposals(proposals);
  const later=proposals.filter(item=>!visible.includes(item));
  if(!audit&&!visible.length)return null;
  return <section className="panel stack"><h2>{audit?'Proposal audit trail':'Pending proposals'}</h2>
-  {visible.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} exercises={exercises} bindings={bindings} equipment={equipment} onProgramUpdated={onProgramUpdated}/>)}
-  {audit&&later.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} exercises={exercises} bindings={bindings} equipment={equipment} readOnly/>)}
+  {visible.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} {...catalog} onProgramUpdated={onProgramUpdated}/>)}
+  {audit&&later.map(proposal=><ProposalCard key={proposal.id} proposal={proposal} {...catalog} readOnly/>)}
   {audit&&!proposals.length&&<p className="muted">No proposals have been recorded.</p>}
  </section>;
 }

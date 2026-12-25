@@ -20,7 +20,7 @@ export interface ExerciseMachineBinding {id:string;exerciseId:string;equipmentId
 export interface HistoricalWeightNote {id:string;exerciseId:string;bindingId?:string;unit:Unit;min:number;max:number;source:'imported'|'manual';confidence:'range-only'|'exact';recordedAt?:string}
 export type Split=import('./splits').BuiltInSplit|'Custom';
 export interface Program {id:string;version:number;split:Split;sessions:SessionTemplate[];approvalState:'approved'|'archived'|'draft';createdAt:string;notes:string}
-export interface SessionTemplate {id:string;focus?:string;rotationSlot?:number;weekday?:number;restAfter?:number;exercises:{exerciseId:string;bindingId?:string;sets:number;repRange:[number,number];restSec:number;order:number}[]}
+export interface SessionTemplate {id:string;focus?:string;rotationSlot?:number;weekday?:number;restAfter?:number;manualOrder?:boolean;exercises:{exerciseId:string;bindingId?:string;sets:number;repRange:[number,number];restSec:number;order:number}[]}
 export interface WorkoutSession {id:string;programId:string;templateId?:string;startedAt:string;endedAt?:string;status:'active'|'completed'|'abandoned';notes:string}
 export interface SetRecord {id:string;sessionId:string;exerciseId:string;bindingId:string;weightMagnitude:number;unit:Unit;recordingMode:RecordingMode;reps:number;rir:number;setType:'warmup'|'working'|'drop'|'failure';completed:boolean;discomfort?:{area:string;type:string;notes:string};notes:string;timestamp:string}
 export interface VolumeTarget {id:string;muscle:MuscleRegion;window:Window;targetSets:number;computedFrom:string;approvedBy?:string;createdAt:string}

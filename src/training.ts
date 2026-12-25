@@ -97,13 +97,6 @@ export async function finishWorkout(workoutId:string,effort:Effort,notes:string,
 export const isRestricted=(exercise:Exercise,injuries:InjuryRecord[])=>injuries.some(injury=>injury.status!=='historical'&&(
  injury.avoidExercises.includes(exercise.id)||injury.discomfortMovements.includes(exercise.movementPattern)||exercise.primaryMuscles.includes(injury.muscleOrJoint as Exercise['primaryMuscles'][number])
 ));
-export function alternatives(exercise:Exercise,exercises:Exercise[],bindings:ExerciseMachineBinding[],injuries:InjuryRecord[]){
- return exercises.filter(candidate=>candidate.id!==exercise.id&&candidate.movementPattern===exercise.movementPattern&&!isRestricted(candidate,injuries))
- .flatMap(candidate=>bindings.filter(binding=>binding.exerciseId===candidate.id&&binding.configurationConfirmed).map(binding=>({
-  exercise:candidate,binding,score:candidate.primaryMuscles.filter(muscle=>exercise.primaryMuscles.includes(muscle)).length,
-  reason:'Same movement pattern on a confirmed binding.'
- }))).sort((a,b)=>b.score-a.score||a.exercise.name.localeCompare(b.exercise.name)||a.binding.id.localeCompare(b.binding.id));
-}
 
 export function performance(binding:ExerciseMachineBinding,sets:SetRecord[],sessions:WorkoutSession[],exercise?:Exercise){
  const timed=workUnit(exercise)==='seconds';

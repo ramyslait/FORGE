@@ -8,7 +8,7 @@ import {workUnit} from './catalog';
 import {BindingForm} from './inventory';
 import {Proposals} from './proposals';
 import {id,muscleLabel,now,type Equipment,type Exercise,type ExerciseMachineBinding,type HistoricalWeightNote,type InjuryRecord,type Program,type SetRecord,type Settings,type WorkoutSession,type SessionTemplate,type ProgramProposal} from './model';
-import {alternatives,bindingHistory,completedWork,finishWorkout,isRestricted,recommendation,saveSet,startWorkout,targetRir,type Effort,type Prescription,type WorkoutState} from './training';
+import {bindingHistory,completedWork,finishWorkout,isRestricted,recommendation,saveSet,startWorkout,targetRir,type Effort,type Prescription,type WorkoutState} from './training';
 
 type Data={equipment:Equipment[];exercises:Exercise[];bindings:ExerciseMachineBinding[];injuries:InjuryRecord[];programs:Program[];sets:SetRecord[];sessions:WorkoutSession[];settings?:Settings;proposals:ProgramProposal[]};
 interface WorkoutChoice {
@@ -142,6 +142,7 @@ function ActiveWorkout({data,workout,state,onFinish}:{data:Data;workout:WorkoutS
 function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exercise:Exercise;binding?:ExerciseMachineBinding;data:Data;workout:WorkoutSession;state:WorkoutState;plan:Prescription;replace:(plan:Prescription,reason:string)=>Promise<void>;move:()=>Promise<void>}){
  const [error,setError]=useState('');
  const [bindingEditor,setBindingEditor]=useState(false);
+ const [configure,setConfigure]=useState(false);
  const [busy,setBusy]=useState(false);
  const [editing,setEditing]=useState<SetRecord>();
  const [showExtra,setShowExtra]=useState(false);
@@ -197,7 +198,7 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    </div>
    <p className="muted">{!timed?targetRir+'+ reps left · ':''}{plan.restSec}s rest</p>
   </div>
-  {binding&&!binding.configurationConfirmed&&!bindingEditor&&<button onClick={()=>setBindingEditor(true)}>Confirm configuration before progressing</button>}
+  {binding&&!binding.configurationConfirmed&&!bindingEditor&&<button onClick={()=>{setConfigure(true);setBindingEditor(true)}}>Confirm configuration before progressing</button>}
   {binding&&showLogger&&<form id="log-set" className="stack" onSubmit={async event=>{
    event.preventDefault();if(busy)return;setBusy(true);setError('');
    try{
@@ -233,16 +234,18 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    <p>Start with a light practice set. {rec?.weight!==undefined?'Ramp with approximately 50% and 75% of the working target if useful.':'Choose comfortable ramp weights while you establish a working load.'}</p>
    {binding&&!timed&&<div className="chips">{[0.5,0.75].map(factor=><button key={factor} type="button" onClick={()=>{reset();setKind('warmup');setRir('5');setReps(factor===0.5?'8':'4');if(rec?.weight!==undefined)setWeight(String(Math.round(rec.weight*factor*4)/4));requestAnimationFrame(()=>document.getElementById('log-set')?.scrollIntoView({block:'center'}))}}>Log {factor===0.5?'first':'second'} ramp set</button>)}</div>}
   </details>
-  <div className="spread"><small>{binding?.configurationConfirmed?'Confirmed machine':binding?'Configuration not yet confirmed':'Select your equipment'}</small><button className="quiet" onClick={()=>setBindingEditor(!bindingEditor)}>{bindingEditor?'Close':'Machine options'}</button></div>
-  {bindingEditor&&<div className="stack">
-   <label>Use a saved binding<select value={binding?.id??''} onChange={event=>{const selected=data.bindings.find(item=>item.id===event.target.value);if(selected)void replace({...plan,bindingId:selected.id},'Use '+selected.bindingName+' for this session.')}}><option value="" disabled>Choose binding</option>{data.bindings.filter(item=>item.exerciseId===exercise.id).map(item=><option key={item.id} value={item.id}>{item.bindingName}</option>)}</select></label>
-   {binding&&<details><summary>Confirm or edit current binding</summary><BindingForm exercise={exercise} equipment={data.equipment} existing={binding} onSave={item=>{void replace({...plan,bindingId:item.id},'Use the updated machine configuration for this session.');setBindingEditor(false)}}/></details>}
-   <details><summary>Add another binding</summary><BindingForm exercise={exercise} equipment={data.equipment} onSave={item=>{void replace({...plan,bindingId:item.id},'Use a new machine binding for this session.');setBindingEditor(false)}}/></details>
-  </div>}
+  <div className="spread"><small>{binding?.configurationConfirmed?'Confirmed machine':binding?'Configuration not yet confirmed':'Select your equipment'}</small><button className="quiet" onClick={()=>{setConfigure(false);setBindingEditor(!bindingEditor)}}>{bindingEditor?'Close':'Change machine'}</button></div>
+  {bindingEditor&&<BindingForm {...data} exercise={exercise} existing={binding} chooseFirst={!configure} onSave={(selected,next)=>{
+   const updated={...plan,bindingId:selected.id,exerciseId:next.id};
+   void replace(updated,'Use '+selected.bindingName+' for '+next.name+' in this session.');setBindingEditor(false);
+  }}/>}
   <details className="list-item"><summary>Previous performance</summary>{last?<p>{last.weightMagnitude} {last.unit} · {last.reps} {measure}{!timed?' · '+last.rir+' RIR':''} · {new Date(last.timestamp).toLocaleDateString()}</p>:<p className="muted">Log a working set on this machine to establish history.</p>}</details>
   {applicable.length>0&&<details className="list-item"><summary>Historical weights · Reference only</summary>{applicable.map(note=><p key={note.id}>{note.min===note.max?note.min:note.min+'–'+note.max} {note.unit}{note.unit!==binding?.unit?' · Recorded unit differs from this machine':''}</p>)}</details>}
   {current.length>0&&<details><summary>Logged sets · {current.length}</summary>{current.map(set=><div className="line spread" key={set.id}><span>{set.setType} · {set.weightMagnitude} {set.unit} × {set.reps} {measure} {set.discomfort?'· Discomfort':''}</span><button onClick={()=>useSet(set,true)}>Edit</button>{set.id===current[0].id&&<button onClick={async()=>{try{await db.transaction('rw',[db.sets,db.workoutStates],async()=>{await db.sets.delete(set.id);await db.workoutStates.update(workout.id,{restUntil:undefined})})}catch(error){setError((error as Error).message)}}}>Undo</button>}</div>)}</details>}
-  <details open={restricted?true:undefined}><summary>Stop or replace this exercise</summary><p className="muted">Stop the exercise if it causes discomfort. Choose a suitable alternative only if you want to continue.</p>{alternatives(exercise,data.exercises,data.bindings,data.injuries).map(candidate=><div className="line spread" key={candidate.binding.id}><div>{candidate.exercise.name}<small>{candidate.reason}</small></div><button onClick={()=>replace({...plan,exerciseId:candidate.exercise.id,bindingId:candidate.binding.id,repRange:candidate.exercise.suggestedRepRange,restSec:candidate.exercise.suggestedRestSec},candidate.reason+' Replaced '+exercise.name+' with '+candidate.exercise.name+'.')}>Use</button></div>)}</details>
+  <details open={restricted?true:undefined}><summary>Stop or replace this exercise</summary>
+   <p className="muted">Stop if you feel discomfort. Choose another suitable movement only if you want to continue.</p>
+   <button onClick={()=>{setConfigure(false);setBindingEditor(true);requestAnimationFrame(()=>document.querySelector('.machine-picker')?.scrollIntoView({block:'start'}))}}>Find a suitable alternative</button>
+  </details>
   {state.index+1<state.plan.length&&working===0&&<button onClick={async()=>{
    const updated=[...state.plan];[updated[state.index],updated[state.index+1]]=[updated[state.index+1],updated[state.index]];
    try{await db.workoutStates.update(workout.id,{plan:updated,changes:[...state.changes,{at:now(),code:'SESSION_REORDER',reason:'Moved '+exercise.name+' one position later in this session at your request.'}]})}catch(error){setError((error as Error).message)}

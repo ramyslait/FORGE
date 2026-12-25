@@ -8,6 +8,8 @@ import {recommendSplit} from '../src/split-advice';
 import {volumeRows} from '../src/adaptation';
 import {muscles,type Profile,type Program,type WorkoutSession,type SetRecord} from '../src/model';
 import {trainingHistory} from '../src/planning-history';
+import {exerciseOrder} from '../src/exercise-order';
+import {exerciseLibrary} from '../src/catalog';
 
 const date=new Date('2026-04-21T12:00:00Z');
 const profile:Profile={id:'p',username:'Fixture',birthday:'1990-01-01',heightCm:175,weightKg:72,goal:'maintain',experience:'intermediate',availabilityMode:'variable',daysPerWeek:3,cycleRest:[1,1,1],musclePriorities:Object.fromEntries(muscles.map(muscle=>[muscle,'normal'])) as Profile['musclePriorities'],createdAt:date.toISOString(),updatedAt:date.toISOString()};
@@ -20,6 +22,33 @@ const plan:Program={id:'plan',split:'Torso/Limbs',approvalState:'approved',versi
 ]};
 const session=(slot:number,day:number):WorkoutSession=>({id:'s'+day,startedAt:new Date(Date.UTC(2026,3,day,12)).toISOString(),templateId:plan.sessions[slot].id,programId:plan.id,notes:'',status:'completed'});
 const logged=(session:WorkoutSession,n:number,weight=20):SetRecord=>({id:session.id+'-'+n,sessionId:session.id,exerciseId:seed.exercises[n].id,bindingId:seed.bindings[n].id,unit:'kg',recordingMode:'total',weightMagnitude:weight,reps:10,rir:2,completed:true,setType:'working',notes:'',timestamp:session.startedAt});
+
+test('order protects compound presses and pulls, even when arm isolation has a high priority',()=>{
+ const ranked:Profile={...profile,priorityOrder:['triceps','biceps','upperChest'],musclePriorities:{...profile.musclePriorities,upperChest:'high',triceps:'high',biceps:'high'}};
+ const exercises=new Map([...seed.exercises,...exerciseLibrary].map(item=>[item.id,item]));
+ const order=(ids:string[])=>exerciseOrder(ranked,ids.map((exerciseId,index)=>({...move(0,3,index),exerciseId})),exercises).map(item=>item.exerciseId);
+ const incline='LIB-seated-incline-chest-press-weight-stack';
+ const flat='LIB-machine-chest-press-flat';
+ const fly='LIB-pec-deck-flat';
+ assert.deepEqual(order(['EX004',fly,flat,incline]),[incline,flat,fly,'EX004']);
+ const row='LIB-t-bar-row-supported-machine',pulldown='LIB-lat-pulldown-neutral';
+ assert.deepEqual(order(['EX009',row,pulldown]),[row,pulldown,'EX009']);
+ const leg='LIB-leg-press-horizontal',extension='LIB-leg-extension-seated',curl='LIB-leg-curl-seated';
+ assert.deepEqual(order(['EX016','EX015',extension,curl,leg]),[leg,curl,extension,'EX015','EX016']);
+ const natural=order([flat,incline,row]);
+ assert.deepEqual(natural,[incline,row,flat]);
+ const generated=generateProgram(ranked,'PPL',seed.exercises,seed.bindings,[]);
+ assert.equal(generated.sessions[0].exercises[0].exerciseId,'EX001');
+ const pull=generated.sessions[1].exercises.map(item=>exercises.get(item.exerciseId)!.movementPattern);
+ assert.ok(pull.indexOf('Biceps')>pull.indexOf('Horizontal pull')&&pull.indexOf('Biceps')>pull.indexOf('Vertical pull'));
+});
+
+test('a manually ordered session stays in the chosen order when recommendations refresh',()=>{
+ const current={...plan,sessions:plan.sessions.map((item,index)=>index===1?{...item,manualOrder:true}:item)};
+ const advice=recommendSplit(profile,data,current,undefined,date)!;
+ assert.deepEqual(advice.program.sessions,current.sessions);
+ assert.ok(advice.review.issues.some(item=>item.text.includes('Your chosen order is preserved')));
+});
 
 test('Torso/rest/Limbs/rest/Torso/rest scales direct and indirect work over a six-day cycle',()=>{
  const report=cycleVolume(profile,plan,seed.exercises);
@@ -74,7 +103,8 @@ test('recovery and indirect overlap flag a crowded schedule without escalating s
  assert.ok(advice.review.issues.some(item=>item.essential&&item.text.includes('fatigue')));
  assert.ok(advice.review.missing.has('Horizontal pull'));
  assert.equal(advice.program.split,crowded.split);
- assert.deepEqual(advice.program.sessions,crowded.sessions);
+ assert.deepEqual(advice.program.sessions.map(item=>item.exercises.reduce((sum,move)=>sum+move.sets,0)),[3,6,3]);
+ assert.equal(advice.program.sessions[1].exercises[0].exerciseId,'EX012');
 });
 
 test('a productive machine is protected and a different machine does not influence its trend',()=>{

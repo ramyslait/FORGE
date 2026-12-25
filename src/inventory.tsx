@@ -1,24 +1,33 @@
 import {useState} from 'react';
 import {db} from './db';
-import {equipmentForExercise,equipmentLibrary,equipmentTargets,exerciseLibrary} from './catalog';
+import {exerciseLibrary} from './catalog';
+import {MachinePicker} from './machine-picker';
+import {saveMachineSetup} from './machine-store';
+import {type Machine,type MachineData,type MachineOption} from './machine-catalog';
 import {id,muscleLabel,muscles,type Equipment,type Exercise,type ExerciseMachineBinding,type Unit,type RecordingMode,type MuscleRegion} from './model';
 
-export function EquipmentForm({equipment,onSave}:{equipment?:Equipment;onSave:(item:Equipment)=>void}){
- const [draft,setDraft]=useState<Equipment>(equipment??{id:id(),name:'',category:'Machine',primaryMuscle:'otherCore',secondaryMuscles:[],movementPattern:'Multiple',resistanceMechanism:'Machine',weightIncrement:0,unit:'kg',recordingMode:'total',configuration:'bilateral',notes:'',isBuiltin:false});
+export function EquipmentForm({equipment,onSave,exercise}:{equipment?:Equipment;onSave:(item:Equipment)=>void;exercise?:Exercise}){
+ const [draft,setDraft]=useState<Equipment>(equipment??{id:id(),name:'',category:'Machine',primaryMuscle:exercise?.primaryMuscles[0]??'otherCore',secondaryMuscles:exercise?.secondaryMuscles.map(item=>item.muscle)??[],movementPattern:exercise?.movementPattern??'Multiple',resistanceMechanism:'Machine',weightIncrement:0,unit:'kg',recordingMode:'total',configuration:'bilateral',notes:'',isBuiltin:false});
  const [error,setError]=useState('');
  const edit=<K extends keyof Equipment>(key:K,value:Equipment[K])=>setDraft(current=>({...current,[key]:value}));
  return <form className="stack inner" onSubmit={async event=>{
   event.preventDefault();
   try{if(!draft.name.trim()||draft.weightIncrement<0||!Number.isFinite(draft.weightIncrement))throw Error('Enter a name and valid increment.');
-   const item={...draft,name:draft.name.trim(),isBuiltin:false};await db.equipment.put(item);onSave(item)}
+   const item={...draft,name:draft.name.trim()};
+   await db.transaction('rw',db.equipment,async()=>{
+    const current=await db.equipment.toArray();
+    if(!equipment&&current.some(other=>other.name.toLowerCase()===item.name.toLowerCase()&&other.manufacturer===item.manufacturer&&other.resistanceMechanism===item.resistanceMechanism))throw Error('This machine is already in your gym. Give a second physical machine a distinct name.');
+    if(item.catalogFamilyId&&!current.some(other=>other.id===item.id)&&current.some(other=>other.catalogFamilyId===item.catalogFamilyId))throw Error('This machine is already in your gym.');
+    await db.equipment.put(item);
+   });onSave(item)}
   catch(error){setError((error as Error).message)}
  }}>
-  <label>Equipment name<input required value={draft.name} onChange={event=>edit('name',event.target.value)}/></label>
+  <label>Machine name<input required value={draft.name} onChange={event=>edit('name',event.target.value)}/></label>
   <div className="columns">
    <label>Unit<select value={draft.unit} onChange={event=>edit('unit',event.target.value as Unit)}><option>kg</option><option>lb</option></select></label>
    <label>Increment<input type="number" min="0" step="any" value={draft.weightIncrement} onChange={event=>edit('weightIncrement',event.target.valueAsNumber||0)}/></label>
   </div>
-  <details open={equipment?true:undefined}><summary>Equipment details</summary><div className="columns priorities">
+  <details open={equipment?true:undefined}><summary>Machine details</summary><div className="columns priorities">
    <label>Manufacturer<input value={draft.manufacturer??''} onChange={event=>edit('manufacturer',event.target.value)}/></label>
    <label>Category<input required value={draft.category} onChange={event=>edit('category',event.target.value)}/></label>
    <label>Movement pattern<input required value={draft.movementPattern} onChange={event=>edit('movementPattern',event.target.value)}/></label>
@@ -29,46 +38,51 @@ export function EquipmentForm({equipment,onSave}:{equipment?:Equipment;onSave:(i
    <label>Primary muscle<select value={draft.primaryMuscle} onChange={event=>edit('primaryMuscle',event.target.value as MuscleRegion)}>{muscles.map(muscle=><option value={muscle} key={muscle}>{muscleLabel(muscle)}</option>)}</select></label>
   </div><label>Secondary muscles<select multiple value={draft.secondaryMuscles} onChange={event=>edit('secondaryMuscles',Array.from(event.target.selectedOptions,option=>option.value as MuscleRegion))}>{muscles.filter(muscle=>muscle!==draft.primaryMuscle).map(muscle=><option value={muscle} key={muscle}>{muscleLabel(muscle)}</option>)}</select></label>
   <label>Notes<textarea value={draft.notes} onChange={event=>edit('notes',event.target.value)}/></label>
-  <label>Equipment photo<input type="file" accept="image/*" onChange={event=>edit('photoBlob',event.target.files?.[0])}/></label>
+  <label>Machine photo<input type="file" accept="image/*" onChange={event=>edit('photoBlob',event.target.files?.[0])}/></label>
   </details>
-  {error&&<p className="notice" role="alert">{error}</p>}<button className="primary">Save equipment</button>
+  {error&&<p className="notice" role="alert">{error}</p>}<button className="primary">Save machine</button>
  </form>;
 }
 
-export function BindingForm({exercise,equipment,existing,onSave}:{exercise:Exercise;equipment:Equipment[];existing?:ExerciseMachineBinding;onSave:(binding:ExerciseMachineBinding)=>void}){
- const [items,setItems]=useState(equipment);
- const [template,setTemplate]=useState<Equipment>();
- const catalogEquipment=equipmentForExercise(exercise);
+export function BindingForm({exercise,equipment,bindings=[],exercises=[],injuries,sets,existing,onSave,chooseFirst=false}:{exercise:Exercise;existing?:ExerciseMachineBinding;onSave:(binding:ExerciseMachineBinding,exercise:Exercise)=>void;chooseFirst?:boolean}&Omit<MachineData,'exercises'|'bindings'>&Partial<Pick<MachineData,'exercises'|'bindings'>>){
+ const [machine,setMachine]=useState<Machine>();
+ const [movement,setMovement]=useState(exercise);
  const [draft,setDraft]=useState<ExerciseMachineBinding>(existing??{id:id(),exerciseId:exercise.id,equipmentId:'',bindingName:'',configurationConfirmed:false,unit:'kg',recordingMode:'total',weightIncrement:0,notes:''});
- const [adding,setAdding]=useState(false);
+ const [mode,setMode]=useState<'pick'|'add'|'configure'>(existing&&!chooseFirst?'configure':'pick');
  const [error,setError]=useState('');
+ const [busy,setBusy]=useState(false);
  const edit=<K extends keyof ExerciseMachineBinding>(key:K,value:ExerciseMachineBinding[K])=>setDraft(current=>({...current,[key]:value}));
- const choose=(item:Equipment)=>setDraft(current=>({...current,equipmentId:item.id,bindingName:item.name,unit:item.unit,recordingMode:item.recordingMode,weightIncrement:item.weightIncrement,configurationConfirmed:false}));
+ const choose=(item:Machine,next:Exercise,known?:ExerciseMachineBinding)=>{
+  setError('');
+  setMachine(item);
+  setMovement(next);
+  setDraft(known&&item.available?known:{id:id(),exerciseId:next.id,equipmentId:item.item.id,bindingName:item.item.name,unit:item.item.unit,recordingMode:item.item.recordingMode,weightIncrement:item.item.weightIncrement,configurationConfirmed:false,notes:''});
+  setMode('configure');
+ };
+ const select=(choice:MachineOption)=>{
+  if(!('exercise' in choice)||choice.match==='Different'&&choice.exercise!==exercise)return;
+  if(chooseFirst&&'binding' in choice&&choice.binding.id!==existing?.id&&choice.binding.configurationConfirmed&&bindings.some(item=>item.id===choice.binding.id)){
+   onSave(choice.binding,choice.exercise);return;
+  }
+  choose(choice,choice.exercise,'binding' in choice?choice.binding:undefined);
+ };
  return <div className="stack inner">
-  {adding?<EquipmentForm onSave={item=>{setTemplate(undefined);setItems(current=>[...current,item]);choose(item);setAdding(false)}}/>:
+  {mode==='add'?<><button type="button" onClick={()=>setMode('pick')}>Back to machines</button><EquipmentForm exercise={exercise} onSave={item=>choose({item,available:true},exercise)}/></>:
+  mode==='pick'?<MachinePicker data={{equipment,bindings,exercises,injuries,sets}} exercise={exercise} existing={existing} onAdd={()=>setMode('add')} onUse={select}/>:
   <form className="stack" onSubmit={async event=>{
-   event.preventDefault();setError('');
+   event.preventDefault();if(busy)return;
+   setError('');setBusy(true);
    try{
-    if(!draft.bindingName.trim()||!Number.isFinite(draft.weightIncrement)||draft.weightIncrement<0||draft.configurationConfirmed&&!draft.equipmentId)throw Error('Select physical equipment and enter valid binding details.');
-    const binding={...draft,bindingName:draft.bindingName.trim()};
-    await db.transaction('rw',[db.bindings,db.equipment,db.exercises,db.sets],async()=>{
-     if(template)await db.equipment.add({...template,unit:binding.unit,recordingMode:binding.recordingMode,weightIncrement:binding.weightIncrement});
-     const used=existing&&await db.sets.where('bindingId').equals(existing.id).count();
-     if(used&&(existing.equipmentId&&existing.equipmentId!==binding.equipmentId||existing.variantKey&&existing.variantKey!==binding.variantKey||existing.unit!==binding.unit||existing.recordingMode!==binding.recordingMode))binding.id=id();
-     if(!await db.exercises.get(exercise.id))await db.exercises.add(exercise);
-     await db.bindings.put(binding);
-    });onSave(binding);
+    if(!draft.bindingName.trim()||!Number.isFinite(draft.weightIncrement)||draft.weightIncrement<0||draft.configurationConfirmed&&!draft.equipmentId)throw Error('Select a machine and enter valid setup details.');
+    const saved=await saveMachineSetup(machine,movement,draft);
+    onSave(saved,movement);
    }catch(error){setError((error as Error).message)}
+   finally{setBusy(false)}
   }}>
-   <label>Physical equipment<select value={draft.equipmentId} onChange={event=>{const item=items.find(item=>item.id===event.target.value);setTemplate(undefined);if(item)choose(item);else setDraft(current=>({...current,equipmentId:'',configurationConfirmed:false}))}}><option value="">Unknown equipment</option>{template&&<option value={template.id}>{template.name} · New setup</option>}{items.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
-   {catalogEquipment.length>0&&<label>Choose a built-in equipment template<select value="" onChange={event=>{
-    const family=catalogEquipment.find(item=>item.id===event.target.value);
-    if(!family)return;
-    const physical={...family,id:id(),catalogFamilyId:family.id,isBuiltin:false};setTemplate(physical);choose(physical);
-   }}><option value="">Choose equipment you have access to</option>{catalogEquipment.map(item=><option key={item.id} value={item.id}>{item.name} · {item.resistanceMechanism}</option>)}</select></label>}
-   <button type="button" onClick={()=>setAdding(true)}>Quick-add equipment</button>
-   <label>Binding name<input required value={draft.bindingName} onChange={event=>edit('bindingName',event.target.value)}/></label>
-   {exercise.variants&&<label>Configuration variant<select value={draft.variantKey??''} onChange={event=>edit('variantKey',event.target.value||undefined)}><option value="">Unspecified</option>{exercise.variants.map(variant=><option key={variant.key} value={variant.key}>{variant.label}</option>)}</select></label>}
+   <div className="spread"><div><strong>{movement.name}</strong><small className="block">{machine?.item.name??equipment.find(item=>item.id===draft.equipmentId)?.name??'Unknown machine'}</small></div><button type="button" onClick={()=>setMode('pick')}>Choose machine</button></div>
+   {machine&&!machine.available&&<p className="muted">Saving adds this machine to your gym.</p>}
+   <label>Machine setup name<input required value={draft.bindingName} onChange={event=>edit('bindingName',event.target.value)}/></label>
+   {movement.variants&&<label>Configuration variant<select value={draft.variantKey??''} onChange={event=>edit('variantKey',event.target.value||undefined)}><option value="">Unspecified</option>{movement.variants.map(variant=><option key={variant.key} value={variant.key}>{variant.label}</option>)}</select></label>}
    <div className="columns">
     <label>Unit<select value={draft.unit} onChange={event=>edit('unit',event.target.value as Unit)}><option>kg</option><option>lb</option></select></label>
     <label>Increment<input type="number" min="0" step="any" value={draft.weightIncrement} onChange={event=>edit('weightIncrement',event.target.valueAsNumber||0)}/></label>
@@ -78,7 +92,7 @@ export function BindingForm({exercise,equipment,existing,onSave}:{exercise:Exerc
    <label>Notes<textarea value={draft.notes} onChange={event=>edit('notes',event.target.value)}/></label>
    <label className="check"><input type="checkbox" checked={draft.configurationConfirmed} onChange={event=>edit('configurationConfirmed',event.target.checked)}/>Configuration confirmed</label>
    {!draft.configurationConfirmed&&<p className="muted">Configuration not yet confirmed</p>}
-   {error&&<p className="notice" role="alert">{error}</p>}<button className="primary">Save machine binding</button>
+   {error&&<p className="notice" role="alert">{error}</p>}<button disabled={busy} className="primary">Save machine setup</button>
   </form>}
  </div>;
 }
@@ -110,71 +124,31 @@ export function ExerciseForm({onSave}:{onSave:()=>void}){
  </form>;
 }
 
-function BulkGymEquipment({equipment}:{equipment:Equipment[]}){
- const [search,setSearch]=useState('');
- const [selected,setSelected]=useState<string[]>([]);
- const [unit,setUnit]=useState<Unit>('kg');
- const [busy,setBusy]=useState(false);
- const [notice,setNotice]=useState('');
- const available=equipmentLibrary.filter(template=>!equipment.some(item=>item.catalogFamilyId===template.id||item.name===template.name&&item.category===template.category));
- const query=search.trim().toLowerCase();
- const visible=available.filter(item=>(item.name+' '+item.resistanceMechanism).toLowerCase().includes(query));
- return <details className="inner"><summary>Select gym equipment</summary>
-  <div className="stack">
-   <div className="columns"><label>Find gym equipment<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label>
-    <label>Gym load unit<select value={unit} onChange={event=>setUnit(event.target.value as Unit)}><option>kg</option><option>lb</option></select></label></div>
-   <div className="list">{visible.map(item=><label className="check" key={item.id}>
-    <input type="checkbox" checked={selected.includes(item.id)} onChange={event=>{
-     const checked=event.target.checked;
-     setSelected(current=>checked?[...current,item.id]:current.filter(key=>key!==item.id));
-    }}/>{item.name} · {item.resistanceMechanism}
-   </label>)}</div>
-   {!visible.length&&<p className="muted">No matching equipment to add.</p>}
-   <button className="primary" disabled={!selected.length||busy} onClick={async()=>{
-    setBusy(true);setNotice('');
-    try{
-     const choices=available.filter(item=>selected.includes(item.id));
-     await db.transaction('rw',db.equipment,async()=>{
-      const current=await db.equipment.toArray();
-      const additions=choices.filter(template=>!current.some(item=>item.catalogFamilyId===template.id||item.name===template.name&&item.category===template.category));
-      await db.equipment.bulkAdd(additions.map(template=>({...template,id:id(),unit,catalogFamilyId:template.id,isBuiltin:false})));
-      setNotice(additions.length+' equipment templates added to your gym.');
-     });
-     setSelected([]);
-    }catch(error){setNotice((error as Error).message)}
-    finally{setBusy(false)}
-   }}>Add selected equipment ({selected.length})</button>
-   {notice&&<p role="status">{notice}</p>}
-  </div>
- </details>;
-}
-
 export function Inventory({exercises,equipment,bindings}:{exercises:Exercise[];equipment:Equipment[];bindings:ExerciseMachineBinding[]}){
- const [tab,setTab]=useState<'exercises'|'equipment'>('exercises');
+ const [tab,setTab]=useState<'exercises'|'equipment'>('equipment');
  const [search,setSearch]=useState('');
  const [muscle,setMuscle]=useState<MuscleRegion|''>('');
- const [all,setAll]=useState(false);
+ const [editing,setEditing]=useState<Equipment>();
  const [editor,setEditor]=useState('');
  const matches=(text:string)=>search.trim().toLowerCase().split(/\s+/).every(term=>text.toLowerCase().includes(term));
  const candidateExercises=exercises.filter(exercise=>!exercise.isBuiltin||bindings.some(binding=>binding.exerciseId===exercise.id));
- const visibleLibrary=exerciseLibrary.filter(item=>!candidateExercises.some(exercise=>exercise.id===item.id)&&
- (all||!candidateExercises.some(exercise=>bindings.some(binding=>binding.exerciseId===exercise.id&&binding.configurationConfirmed)&&item.name.toLowerCase().startsWith(exercise.name.toLowerCase()+' ·'))));
- const visibleEquipment=equipmentLibrary.filter(item=>all||!equipment.some(owned=>owned.name.toLowerCase().includes(item.name.toLowerCase())));
+ const visibleLibrary=exerciseLibrary.filter(item=>!candidateExercises.some(exercise=>exercise.id===item.id));
  return <section className="panel stack">
-  <div className="spread"><h2>Inventory</h2><button onClick={()=>setEditor(editor?'':tab==='equipment'?'add-equipment':'add-exercise')}>{editor?'Close':tab==='equipment'?'Add equipment':'Add exercise'}</button></div>
-  <div className="chips"><button aria-pressed={tab==='exercises'} onClick={()=>{setTab('exercises');setEditor('')}}>Exercises</button><button aria-pressed={tab==='equipment'} onClick={()=>{setTab('equipment');setEditor('')}}>Equipment</button></div>
+  <div className="spread"><h2>Inventory</h2>{tab==='exercises'&&<button onClick={()=>setEditor(editor?'':'add-exercise')}>{editor?'Close':'Add exercise'}</button>}</div>
+  <div className="chips"><button aria-pressed={tab==='exercises'} onClick={()=>{setTab('exercises');setEditor('')}}>Exercises</button><button aria-pressed={tab==='equipment'} onClick={()=>{setTab('equipment');setEditor('')}}>Machines</button></div>
+  {tab==='equipment'?editor?<><button onClick={()=>setEditor('')}>Back to machines</button><EquipmentForm equipment={editing} onSave={()=>setEditor('')}/></>:
+   <MachinePicker data={{equipment,exercises,bindings}} onAdd={()=>{setEditing(undefined);setEditor('add-equipment')}} onEdit={item=>{
+    setEditing(equipment.some(saved=>saved.id===item.id)?item:{...item,id:id(),catalogFamilyId:item.id,isBuiltin:false});
+    setEditor(item.id);
+   }}/>:<>
   <div className="columns"><label>Search {tab}<input type="search" value={search} onChange={event=>setSearch(event.target.value)}/></label><label>Target muscle<select value={muscle} onChange={event=>setMuscle(event.target.value as MuscleRegion|'')}><option value="">All muscles</option>{muscles.map(item=><option key={item} value={item}>{muscleLabel(item)}</option>)}</select></label></div>
-  <label className="check"><input type="checkbox" checked={all} onChange={event=>setAll(event.target.checked)}/>Show all built-in equivalents</label>
-  {tab==='equipment'&&<BulkGymEquipment equipment={equipment}/>}
-  {editor==='add-equipment'&&<EquipmentForm onSave={()=>setEditor('')}/>}
   {editor==='add-exercise'&&<ExerciseForm onSave={()=>setEditor('')}/>}
-  <div className="list">{tab==='equipment'?[...equipment,...visibleEquipment].filter(item=>matches(item.name+' '+item.category+' '+item.resistanceMechanism)&&(!muscle||equipmentTargets(item,muscle))).map(item=><details className="list-item" key={item.id}><summary>{item.name}<small>{item.isBuiltin?'Built-in family · '+item.resistanceMechanism:'Your equipment'}</small></summary>{item.notes&&<p>{item.notes}</p>}{editor===item.id?<EquipmentForm equipment={item.isBuiltin?{...item,id:id(),catalogFamilyId:item.id}:item} onSave={()=>setEditor('')}/>:<button onClick={()=>setEditor(item.id)}>{item.isBuiltin?'Add to inventory':'Edit equipment'}</button>}</details>):
-  [...candidateExercises,...visibleLibrary].filter(item=>matches(item.name+' '+item.equipmentType)&&(!muscle||item.primaryMuscles.includes(muscle))).map(exercise=><details className="list-item" key={exercise.id}><summary>{exercise.name}<small>{exercise.isBuiltin?'Built-in · '+exercise.equipmentType:'Your exercise'}</small></summary><p>{exercise.instructions}</p><p className="muted">{exercise.primaryMuscles.map(muscleLabel).join(', ')||exercise.movementPattern}</p>
+  <div className="list">{  [...candidateExercises,...visibleLibrary].filter(item=>matches(item.name+' '+item.equipmentType)&&(!muscle||item.primaryMuscles.includes(muscle))).map(exercise=><details className="list-item" key={exercise.id}><summary>{exercise.name}<small>{exercise.equipmentType}</small></summary><p>{exercise.instructions}</p><p className="muted">{exercise.primaryMuscles.map(muscleLabel).join(', ')||exercise.movementPattern}</p>
    {bindings.filter(binding=>binding.exerciseId===exercise.id).map(binding=><div className="inner" key={binding.id}>
-    <div className="spread"><div>{binding.bindingName}<small>{binding.configurationConfirmed?'Confirmed':'Configuration not yet confirmed'}</small></div><button onClick={()=>setEditor(binding.id)}>Edit binding</button></div>
-    {editor===binding.id&&<BindingForm exercise={exercise} equipment={equipment} existing={binding} onSave={()=>setEditor('')}/>}
+    <div className="spread"><div>{binding.bindingName}<small>{binding.configurationConfirmed?'Confirmed':'Configuration not yet confirmed'}</small></div><button onClick={()=>setEditor(binding.id)}>Edit setup</button></div>
+    {editor===binding.id&&<BindingForm exercise={exercise} equipment={equipment} bindings={bindings} exercises={exercises} existing={binding} onSave={()=>setEditor('')}/>}
    </div>)}
-   {editor===exercise.id?<BindingForm exercise={exercise} equipment={equipment} onSave={()=>setEditor('')}/>:<button onClick={()=>setEditor(exercise.id)}>Set up exercise</button>}
-  </details>)}</div>
+   {editor===exercise.id?<BindingForm exercise={exercise} equipment={equipment} bindings={bindings} exercises={exercises} onSave={()=>setEditor('')}/>:<button onClick={()=>setEditor(exercise.id)}>Set up exercise</button>}
+  </details>)}</div></>}
  </section>;
 }

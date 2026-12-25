@@ -8,6 +8,8 @@ import {completedWork,isRestricted} from './training';
 import {cycleTiming,sessionCount,cycleDays,duration,roundNumber,total,coefficients} from './cycle';
 import {reviewRoutine,recoveryCheck,type ReviewData,type RoutineReview,type Finding} from './routine-review';
 import {importance,priorities} from './planning-history';
+import {exerciseOrder} from './exercise-order';
+import {equivalence} from './machine-catalog';
 export interface SplitAdvice extends GymPlanPreview {
  reason:string;
  evidence:string[];
@@ -106,7 +108,8 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
   for(const [i,item] of previous.entries()){
    if(!original.blocked.has(original.key(session,i))&&available.has(item.bindingId!))continue;
    const move=byId.get(item.exerciseId);
-   const replacement=suggestions.find(({move:option,binding})=>!used.has(option.id)&&available.has(binding.id)&&move?.primaryMuscles.every(muscle=>option.primaryMuscles.includes(muscle)));
+   const replacement=suggestions.find(({move:option,binding})=>move&&binding.id!==item.bindingId&&
+    !session.exercises.some(other=>other!==item&&other.exerciseId===option.id)&&equivalence(move,option).match!=='Different');
    if(!replacement){
     if(session.exercises.length>1){
      session.exercises.splice(session.exercises.indexOf(item),1);
@@ -117,7 +120,7 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
    const {move:next,binding}=replacement;
    session.exercises[session.exercises.indexOf(item)]={...item,exerciseId:next.id,bindingId:binding.id,repRange:next.suggestedRepRange,restSec:next.suggestedRestSec};
    used.add(next.id);
-   changes.push({essential:true,text:'Replace '+name(item)+' with '+next.name+' to keep the target muscle on an available setup.'});
+   changes.push({essential:true,text:'Use '+next.name+' on '+binding.bindingName+' to keep the same movement and target muscles on an available machine.'});
   }
   if(profile.maxMinutes){
    while(duration(session,byId)>profile.maxMinutes&&session.exercises.length>1){
@@ -160,22 +163,11 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
     }
    }
   }
-  const ordered=session.exercises;
-  const important=ordered.filter(item=>rank(item)>0).sort((a,b)=>rank(b)-rank(a))[0];
-   if(important&&rank(important)>rank(ordered[0])&&important.exerciseId!==floorCrunch.id){
-   ordered.splice(ordered.indexOf(important),1);
-   ordered.unshift(important);
-   changes.push({essential:false,text:'Start '+title+' with '+name(important)+' to train your highest priority while fresh.'});
-  }
-  for(let i=1;i<ordered.length-1;i++){
-   const same=(a:typeof ordered[number],b:typeof ordered[number])=>byId.get(a.exerciseId)?.primaryMuscles.some(muscle=>byId.get(b.exerciseId)?.primaryMuscles.includes(muscle));
-   if(ordered[i].sets<3||ordered[i-1].sets<3||!same(ordered[i-1],ordered[i]))continue;
-   const other=ordered.findIndex((item,j)=>j>i&&!same(item,ordered[i-1])&&!same(item,ordered[i]));
-   if(other<0)continue;
-   const [move]=ordered.splice(other,1);
-   ordered.splice(i,0,move);
-   changes.push({essential:false,text:'Place '+name(move)+' between demanding sets of the same muscle to give it more recovery.'});
-   break;
+  const ordered=session.manualOrder||current.split==='Custom'?session.exercises:exerciseOrder(profile,session.exercises,byId,gym.history);
+  const first=ordered.findIndex((item,i)=>item!==session.exercises[i]);
+  if(first>=0){
+   changes.push({essential:false,text:'Move '+name(ordered[first])+' to position '+(first+1)+' in '+title+' to protect main lifts from fatigue in their assisting muscles.'});
+   session.exercises=ordered;
   }
   ordered.forEach((item,i)=>item.order=i);
  }

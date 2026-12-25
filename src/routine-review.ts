@@ -1,5 +1,7 @@
 import {coefficients,cycleVolume,dayIndex,duration,muscleGroups,roundNumber,total,type Group} from './cycle';
-import {importance,priorities,type HistoryByMachine} from './planning-history';
+import {priorities,type HistoryByMachine} from './planning-history';
+import {exerciseOrder} from './exercise-order';
+import {movement} from './movement';
 import {muscleLabel,type MuscleRegion,type Profile,type Program,type SessionTemplate,type VolumeTarget} from './model';
 import {completedWork,isRestricted,type WorkoutState} from './training';
 import type {GymData} from './gym-planning';
@@ -70,15 +72,12 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
    used.add(item.bindingId!);
    if(prior?.improving||prior?.preferred)protectedBindings.add(item.bindingId!);
    const focus=exercise.primaryMuscles.filter(muscle=>order.includes(muscle));
-   const signature=exercise.movementPattern+':'+[...exercise.primaryMuscles].sort().join(',');
+   const signature=movement(exercise)+':'+[...exercise.primaryMuscles].sort().join(',');
    if(seen.has(signature)){
     duplicates.add(slot);
     note(title+' · '+exercise.name+' repeats the same pattern and targets. Consider alternating the two to save time.');
    }
    seen.add(signature);
-   const previous=byId.get(session.exercises[position-1]?.exerciseId);
-   if(previous&&importance(profile,exercise,order)>importance(profile,previous,order))note('Move '+exercise.name+' earlier in '+title+' to train your priority before fatigue.');
-   if(previous&&item.sets>=3&&session.exercises[position-1].sets>=3&&exercise.primaryMuscles.some(muscle=>previous.primaryMuscles.includes(muscle)))note('Separate '+previous.name+' and '+exercise.name+' with a different movement to limit local fatigue.');
    const label=focus.map(muscleLabel).join(', ');
    const reason=prior?.improving?'Keep this setup. Your recent performance improved here.':prior?.preferred?'Your preferred setup.':prior?.successful?'You completed the prescribed work with reps to spare.':label?'Direct work for your '+label+' priority.':'Covers '+exercise.movementPattern.toLowerCase()+' with your equipment.';
    reasons.set(slot,reason);
@@ -88,6 +87,9 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
     note(exercise.name+' · '+prior.trend.state+' on this setup. Check '+concern+' before changing volume.');
    }
   }
+  const suggested=exerciseOrder(profile,session.exercises,byId,history);
+  const first=suggested.findIndex((item,i)=>item!==session.exercises[i]);
+  if(first>=0)note(title+' · '+(session.manualOrder||program.split==='Custom'?'Your chosen order is preserved. Consider moving ':'Move ')+byId.get(suggested[first].exerciseId)?.name+' to position '+(first+1)+' to protect the main muscles and their assistants.');
  }
  if(missing.size)note('Missing patterns include '+[...missing].join(', ').toLowerCase()+'. Consider a swap where it fits your goals and equipment.');
  const grouped=rows.filter(row=>row.name in muscleGroups);

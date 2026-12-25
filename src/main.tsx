@@ -14,7 +14,8 @@ import {trainingHistory} from './planning-history';
 import {sessionName,splitDays,splits} from './splits';
 import {previewGymPlan,storeGymSetups,type GymPlanPreview} from './gym-planning';
 import {recommendSplit,type SplitAdvice} from './split-advice';
-import {Inventory} from './inventory';
+import {BindingForm,EquipmentForm,Inventory} from './inventory';
+import {MachinePicker} from './machine-picker';
 import {ProfileForm} from './profile';
 import {PwaStatus} from './pwa';
 import {Workout,WorkoutPicker} from './workout';
@@ -34,6 +35,8 @@ function App(){
  const [showGenerator,setShowGenerator]=useState(false);
  const [preview,setDraft]=useState<GymPlanPreview|SplitAdvice>();
  const [excludedGear,setExcludedGear]=useState<string[]>([]);
+ const [addingMachine,setAddingMachine]=useState(false);
+ const [choosing,setChoosing]=useState('');
  const draft=preview?.program;
  const [error,setError]=useState('');
  const [loadingError,setLoadingError]=useState('');
@@ -64,7 +67,6 @@ function App(){
  const advice=useMemo(()=>profile&&data&&showAdvice?recommendSplit(profile,data,building?undefined:program,building?selectedGear:undefined):undefined,[profile,data,showAdvice,program,building,selectedGear]);
  const review=useMemo(()=>{
   if(!data||!profile||page!=='Program'||section!=='Plan')return;
-  if(preview&&'review' in preview)return preview.review;
   if(!draft&&advice)return advice.original??advice.review;
   const plan=draft??program;
   if(!plan)return;
@@ -172,12 +174,11 @@ function App(){
        </select></label>
        <p className="muted">{splitDays[split].map(day=>day.name).join(' → ')}</p>
        <button className="quiet spread" onClick={()=>go('Profile','Training')}>{schedule}<ChevronRight size={17}/></button>
-       <details className="list-item"><summary>Equipment for this plan<small>{data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</small></summary>
-        {data.equipment.map(item=><label className="check" key={item.id}><input type="checkbox" checked={!excludedGear.includes(item.id)} onChange={event=>{
-         const checked=event.target.checked;
-         setExcludedGear(current=>checked?current.filter(key=>key!==item.id):[...current,item.id]);setDraft(undefined);
-        }}/>{item.name}</label>)}
-        <button className="quiet" onClick={()=>go('Program','Gym equipment')}>Manage gym equipment</button>
+       <details className="list-item"><summary>Machines for this plan<small>{data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</small></summary>
+        {addingMachine?<><button onClick={()=>setAddingMachine(false)}>Back to machines</button><EquipmentForm onSave={()=>setAddingMachine(false)}/></>:
+         <MachinePicker data={data} onAdd={()=>setAddingMachine(true)} excluded={excludedGear} onToggle={(id,checked)=>{
+          setExcludedGear(current=>checked?current.filter(key=>key!==id):[...current,id]);
+         }}/>}
        </details>
        <button className="primary spread" onClick={()=>{setError('');setDraft(advice?.program.split===split?advice:previewGymPlan(profile,split,data,selectedGear));window.scrollTo(0,0)}}>Preview plan<ArrowRight size={17}/></button>
       </section>}
@@ -187,15 +188,36 @@ function App(){
        {draft?<p className="muted">{draft.notes.split(' · ').at(-1)}</p>:<p className="muted">{program?.sessions.length} sessions · {windowLabel}</p>}
        {preview&&preview.setups.length>0&&<p className="muted">Matched {preview.setups.length} new exercise setups to your gym equipment.</p>}
        {(draft??program)!.sessions.map((template,index)=><details className="list-item" key={template.id}>
-        <summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises · ~{review?.minutes[index]} min{template.restAfter?' · '+template.restAfter+' rest days after':''}</small></summary>
+        <summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises · ~{review?.minutes[index]} min{template.restAfter?' · '+template.restAfter+' rest days after':''}{template.manualOrder?' · Your order':''}</small></summary>
         {template.exercises.length?template.exercises.map((item,position)=>{
          const exercise=exerciseFor(item.exerciseId);
          const binding=data.bindings.find(binding=>binding.id===item.bindingId)??preview?.setups.find(setup=>setup.binding.id===item.bindingId)?.binding;
+         const slot=template.id+':'+position;
+         const update=(items:typeof template.exercises,manualOrder=template.manualOrder)=>{
+          if(!draft||!preview)return;
+          const sessions=draft.sessions.map(session=>session.id===template.id?{...session,manualOrder,exercises:items.map((entry,order)=>({...entry,order}))}:session);
+          const used=new Set(sessions.flatMap(session=>session.exercises.map(entry=>entry.bindingId)));
+          setDraft({...preview,program:{...draft,sessions},setups:preview.setups.filter(setup=>used.has(setup.binding.id))});
+          setChoosing('');
+         };
+         const move=(index:number)=>{
+          const ordered=[...template.exercises];
+          [ordered[position],ordered[index]]=[ordered[index],ordered[position]];
+          update(ordered,true);
+         };
          return <div className="line" key={position}>
           <strong>{position+1}. <span>{exercise?.name??item.exerciseId}</span></strong>
           <small className="block">{exercise?.primaryMuscles.map(muscleLabel).join(', ')} · {binding?.bindingName??'Bodyweight floor space'}</small>
           <p>{item.sets} × {item.repRange.join('–')} {workUnit(exercise)} · {item.restSec}s rest</p>
           <small>{review?.reasons.get(review.key(template,position))}</small>
+          {draft&&exercise&&<div className="chips">
+           <button onClick={()=>setChoosing(choosing===slot?'':slot)}>{choosing===slot?'Close':'Change machine'}</button>
+           <button disabled={!position} onClick={()=>move(position-1)}>Move up</button>
+           <button disabled={position===template.exercises.length-1} onClick={()=>move(position+1)}>Move down</button>
+          </div>}
+          {draft&&exercise&&choosing===slot&&<BindingForm {...data} exercise={exercise} existing={binding} chooseFirst onSave={(saved,next)=>{
+           update(template.exercises.map((entry,i)=>i===position?{...entry,exerciseId:next.id,bindingId:saved.id}:entry));
+          }}/>}
          </div>;
         }):<p className="muted">No eligible exercise fits this session and time limit.</p>}
        </details>)}

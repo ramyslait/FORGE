@@ -90,6 +90,7 @@ function validateRows(data:Rows){
  function validProgram(program:unknown){
   return object(program)&&oneOf(...splits,'Custom')(program.split)&&Array.isArray(program.sessions)&&program.sessions.every(template=>object(template)&&typeof template.id==='string'&&validPlan(template.exercises)&&
    (template.focus===undefined||string(template.focus))&&
+   (template.manualOrder===undefined||boolean(template.manualOrder))&&
    (template.restAfter===undefined||Number.isInteger(template.restAfter)&&Number(template.restAfter)>=0&&Number(template.restAfter)<=14)&&
    (template.weekday===undefined||Number.isInteger(template.weekday)&&Number(template.weekday)>=0&&Number(template.weekday)<=6)&&
    (template.rotationSlot===undefined||Number.isInteger(template.rotationSlot)&&Number(template.rotationSlot)>=0));

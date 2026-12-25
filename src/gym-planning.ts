@@ -19,7 +19,7 @@ function equipmentExercises(equipment:Equipment,inventory:Equipment[],previous:E
  const having=(pattern:RegExp)=>inventory.some(item=>pattern.test(item.name));
  const confirmedVariant=previous.find(item=>item.configurationConfirmed&&item.variantKey)?.variantKey;
  if(/adjustable multi press|multi press/.test(name))return ['seated-chest-press-horizontal-press-weight-stack','seated-incline-chest-press-multi-press-incline-setting','machine-shoulder-press-selectorized'];
- if(/incline chest press/.test(name)){
+ if(/incline (chest )?press/.test(name)){
   if(stack)return ['seated-incline-chest-press-weight-stack'];
   if(plates)return [name.includes('horizontal grip')?'seated-incline-chest-press-plate-loaded-horizontal-grip':name.includes('vertical grip')?'seated-incline-chest-press-plate-loaded-vertical-grip':'seated-incline-chest-press-plate-loaded-independent-arms'];
   return ['machine-chest-press-incline'];
@@ -29,6 +29,7 @@ function equipmentExercises(equipment:Equipment,inventory:Equipment[],previous:E
  if(/pec deck|pectoral fly|butterfly/.test(name))return ['pec-deck-flat'];
  if(/rear delt/.test(name))return ['reverse-pec-deck-rear-delt'];
  if(/t bar row/.test(name))return ['t-bar-row-supported-machine'];
+ if(/chest supported row/.test(name))return ['machine-row-chest-supported'];
  if(/seated row|row machine|^row$/.test(name))return [plates?'machine-row-plate-loaded':stack?'machine-row-selectorized':'machine-row-standard-seated'];
  if(/high row/.test(name))return ['machine-row-high-row'];
  if(/low row/.test(name)&&!name.includes('combo'))return ['machine-row-chest-supported'];

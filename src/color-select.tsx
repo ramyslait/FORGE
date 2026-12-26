@@ -49,11 +49,16 @@ export function ColorSelect({children,tone,optionTones,multiple,value,...props}:
   setQuery('');
   setOpen(true);
  }
+ function close(){
+  dialog.current?.close();
+  setOpen(false);
+  select.current?.focus({preventScroll:true});
+ }
  function choose(item:Choice){
   const control=select.current;
   if(!control||item.disabled)return;
   const option=control.options[item.index];
-  if(!multiple)dialog.current?.close();
+  if(!multiple)close();
   if(multiple)option.selected=!option.selected;
   else control.selectedIndex=item.index;
   control.dispatchEvent(new Event('change',{bubbles:true}));
@@ -75,9 +80,9 @@ export function ColorSelect({children,tone,optionTones,multiple,value,...props}:
    <ChevronDown size={17}/>
   </span>
   {open&&createPortal(<dialog ref={dialog} className="color-menu" aria-labelledby={titleId} onClose={()=>{setOpen(false);select.current?.focus({preventScroll:true})}}
-   onClick={event=>{if(event.target===event.currentTarget)dialog.current?.close()}}>
+   onClick={event=>{if(event.target===event.currentTarget)close()}}>
    <div className="menu-content">
-    <div className="spread"><h2 id={titleId}>{title}</h2><button type="button" className="quiet" aria-label="Close options" onClick={()=>dialog.current?.close()}><X size={20}/></button></div>
+    <div className="spread"><h2 id={titleId}>{title}</h2><button type="button" className="quiet" aria-label="Close options" onClick={close}><X size={20}/></button></div>
     {choices.length>12&&<input type="search" aria-label="Filter options" placeholder="Filter options" value={query} onChange={event=>setQuery(event.target.value)}/>}
     <div className="menu-options" onKeyDown={event=>{
      const keys=['ArrowUp','ArrowDown','Home','End'];
@@ -97,7 +102,7 @@ export function ColorSelect({children,tone,optionTones,multiple,value,...props}:
      </div>)}
      {!visible.length&&<p className="muted">No matching options.</p>}
     </div>
-    {multiple&&<button type="button" className="primary" onClick={()=>dialog.current?.close()}>Done · {selected.length} selected</button>}
+    {multiple&&<button type="button" className="primary" onClick={close}>Done · {selected.length} selected</button>}
    </div>
   </dialog>,document.body)}
  </span>;

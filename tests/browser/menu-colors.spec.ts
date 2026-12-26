@@ -48,7 +48,8 @@ test('menu colors follow selection, active sections and themes on a narrow scree
  await expect(menu.getByRole('button',{name:'PHAT'})).toBeDisabled();
  await menu.getByLabel('Filter options').fill('Arnold');
  await menu.getByRole('button',{name:'Arnold',exact:true}).click();
- await expect(page.getByLabel('Training split')).toHaveValue('Arnold');
+ await expect(menu).toHaveCount(0);
+ await expect(page.getByRole('combobox',{name:'Training split'})).toHaveValue('Arnold');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.getByRole('button',{name:'Gym equipment',exact:true}).click();
  await page.getByRole('button',{name:'Add machine',exact:true}).click();

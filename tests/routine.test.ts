@@ -24,7 +24,7 @@ const session=(slot:number,day:number):WorkoutSession=>({id:'s'+day,startedAt:ne
 const logged=(session:WorkoutSession,n:number,weight=20):SetRecord=>({id:session.id+'-'+n,sessionId:session.id,exerciseId:seed.exercises[n].id,bindingId:seed.bindings[n].id,unit:'kg',recordingMode:'total',weightMagnitude:weight,reps:10,rir:2,completed:true,setType:'working',notes:'',timestamp:session.startedAt});
 
 test('order protects compound presses and pulls, even when arm isolation has a high priority',()=>{
- const ranked:Profile={...profile,priorityOrder:['triceps','biceps','upperChest'],musclePriorities:{...profile.musclePriorities,upperChest:'high',triceps:'high',biceps:'high'}};
+ const ranked:Profile={...profile,musclePriorities:{...profile.musclePriorities,upperChest:'highest',triceps:'high',biceps:'high'}};
  const exercises=new Map([...seed.exercises,...exerciseLibrary].map(item=>[item.id,item]));
  const order=(ids:string[])=>exerciseOrder(ranked,ids.map((exerciseId,index)=>({...move(0,3,index),exerciseId})),exercises).map(item=>item.exerciseId);
  const incline='LIB-seated-incline-chest-press-weight-stack';
@@ -58,10 +58,10 @@ test('Torso/rest/Limbs/rest/Torso/rest scales direct and indirect work over a si
  assert.deepEqual(chest.workouts.map(total),[3,0,3]);
  assert.equal(chest.cycle.direct,6);
  assert.equal(chest.weekly.direct,7);
- const arms=report.rows.find(row=>row.name==='Triceps')!;
+ const arms=report.rows.find(row=>row.name==='triceps')!;
  assert.deepEqual(arms.cycle,{direct:3,indirect:3});
  assert.deepEqual(arms.weekly,{direct:3.5,indirect:3.5});
- assert.equal(cycleVolume({...profile,indirectWeight:.25},plan,seed.exercises).rows.find(row=>row.name==='Triceps')!.weekly.indirect,1.75);
+ assert.equal(cycleVolume({...profile,indirectWeight:.25},plan,seed.exercises).rows.find(row=>row.name==='triceps')!.weekly.indirect,1.75);
  assert.equal(volumeRows(profile,plan,seed.exercises,[],[],[],[]).find(row=>row.muscle==='upperChest')!.target,7);
  const first=session(0,3);
  assert.equal(restRemaining(plan,[first],new Date('2026-04-04T12:00:00Z')),1);
@@ -85,8 +85,8 @@ test('different rotations and measured repeat boundaries use elapsed days, exclu
 });
 
 test('priorities place upper chest before arms and reduce low priority sets within time limits',()=>{
- const ranked:Profile={...profile,experience:'beginner',priorityOrder:['upperChest','biceps','triceps'],maxMinutes:30,
-  musclePriorities:{...profile.musclePriorities,upperChest:'high',triceps:'high',biceps:'high',quads:'low'}};
+ const ranked:Profile={...profile,experience:'beginner',maxMinutes:30,
+  musclePriorities:{...profile.musclePriorities,upperChest:'highest',triceps:'high',biceps:'high',quads:'low'}};
  const program=generateProgram(ranked,'Torso/Limbs',seed.exercises,seed.bindings,[]);
  assert.equal(program.sessions[0].exercises[0].exerciseId,'EX001');
  assert.equal(program.sessions[0].exercises[0].sets,3);
@@ -99,7 +99,7 @@ test('recovery and indirect overlap flag a crowded schedule without escalating s
  const crowded={...plan,sessions:plan.sessions.map((item,i)=>({...item,restAfter:i===2?2:0}))};
  const tired:Profile={...profile,cycleRest:[0,0,2],recovery:{date:date.toISOString(),fatigue:true,sore:['triceps']}};
  const advice=recommendSplit(tired,data,crowded,undefined,date)!;
- assert.ok(advice.review.contacts.has('Triceps'));
+ assert.ok(advice.review.contacts.has('Arms'));
  assert.ok(advice.review.issues.some(item=>item.essential&&item.text.includes('fatigue')));
  assert.ok(advice.review.missing.has('Horizontal pull'));
  assert.equal(advice.program.split,crowded.split);

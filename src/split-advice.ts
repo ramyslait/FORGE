@@ -7,7 +7,7 @@ import {completedWork,isRestricted} from './training';
 
 import {cycleTiming,sessionCount,cycleDays,duration,roundNumber,total,coefficients} from './cycle';
 import {reviewRoutine,recoveryCheck,type ReviewData,type RoutineReview,type Finding} from './routine-review';
-import {importance,priorities} from './planning-history';
+import {allowsDirect,effectivePriority,importance,priorities,priorityScore,priorityLabels,muscleGroups,parentOf} from './muscle-priorities';
 import {exerciseOrder} from './exercise-order';
 import {equivalence} from './machine-catalog';
 export interface SplitAdvice extends GymPlanPreview {
@@ -56,7 +56,7 @@ function recentGaps(profile:Profile,program:Program,data:ReviewData,date:Date){
  const gaps=new Map<MuscleRegion,string[]>();
  if(periods.length<2)return gaps;
  for(const muscle of muscles){
-  if(profile.musclePriorities[muscle]==='low')continue;
+  if(priorityScore(profile,muscle)<0)continue;
   const relevant=data.exercises.filter(exercise=>exercise.primaryMuscles.includes(muscle)||exercise.secondaryMuscles.some(item=>item.muscle===muscle));
   if(relevant.some(exercise=>isRestricted(exercise,data.injuries)||data.sets.some(set=>set.exerciseId===exercise.id&&set.discomfort)))continue;
   const rows=periods.map(period=>period.rows.find(row=>row.muscle===muscle)!);
@@ -82,7 +82,7 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
  const protectedMove=(item:SessionTemplate['exercises'][number])=>locked.has(item.bindingId!);
  const rank=(item:SessionTemplate['exercises'][number])=>{
   const move=byId.get(item.exerciseId);
-  return move?importance(profile,move,order):-1;
+  return move?importance(profile,move):-1;
  };
  const name=(item:SessionTemplate['exercises'][number])=>byId.get(item.exerciseId)?.name??item.exerciseId;
  const available=new Set(gym.available.map(binding=>binding.id));
@@ -93,7 +93,7 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
   const move=byId.get(item.exerciseId);
   return move&&rank(item)<=0&&!hasProgress(item)&&work.some(other=>other!==item&&byId.get(other.exerciseId)?.movementPattern===move.movementPattern&&move.primaryMuscles.every(muscle=>byId.get(other.exerciseId)?.primaryMuscles.includes(muscle)));
  };
- const eligible=gym.exercises.filter(move=>move.movementPattern!=='Conditioning'&&!isRestricted(move,gym.injuries)&&
+ const eligible=gym.exercises.filter(move=>allowsDirect(profile,move)&&move.movementPattern!=='Conditioning'&&!isRestricted(move,gym.injuries)&&
   (move.difficulty==='beginner'||profile.experience==='advanced'||profile.experience==='intermediate'&&move.difficulty==='intermediate'));
  const used=new Set(plan.sessions.flatMap(session=>session.exercises.map(item=>item.exerciseId)));
  const suggestions=eligible.flatMap(move=>gym.available.filter(binding=>binding.exerciseId===move.id&&binding.configurationConfirmed).map(binding=>({move,binding})))
@@ -106,8 +106,15 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
    changes.push({essential:true,text:title+' · Set '+session.restAfter+' rest days afterward to match your cycle.'});
   }
   for(const [i,item] of previous.entries()){
-   if(!original.blocked.has(original.key(session,i))&&available.has(item.bindingId!))continue;
    const move=byId.get(item.exerciseId);
+   if(move&&!allowsDirect(profile,move)){
+    if(session.exercises.length>1){
+     session.exercises.splice(session.exercises.indexOf(item),1);
+     changes.push({essential:true,text:'Remove '+name(item)+' from '+title+' to respect your choice to skip direct training.'});
+    }
+    continue;
+   }
+   if(!original.blocked.has(original.key(session,i))&&available.has(item.bindingId!))continue;
    const replacement=suggestions.find(({move:option,binding})=>move&&binding.id!==item.bindingId&&
     !session.exercises.some(other=>other!==item&&other.exerciseId===option.id)&&equivalence(move,option).match!=='Different');
    if(!replacement){
@@ -134,7 +141,8 @@ function refine(profile:Profile,current:Program,original:RoutineReview,gym:Gym,f
    const target=[...replacements].find(muscle=>suggestions.some(({move})=>move.primaryMuscles.includes(muscle)&&!used.has(move.id)));
    const candidate=target&&suggestions.find(({move})=>move.primaryMuscles.includes(target)&&!used.has(move.id));
    const spare=session.exercises.find(item=>!hasProgress(item)&&rank(item)<=0&&original.duplicates.has(original.key(session,previous.indexOf(item))))??
-    session.exercises.find(item=>canSpare(item)&&rank(item)<0);
+    session.exercises.find(item=>canSpare(item)&&rank(item)<0)??
+    (target&&order.includes(target)?session.exercises.find(item=>canSpare(item)&&byId.get(item.exerciseId)?.movementPattern===candidate?.move.movementPattern):undefined);
    if(candidate&&target&&spare){
     const {move,binding}=candidate;
     const next={...spare,exerciseId:move.id,bindingId:binding.id,repRange:move.suggestedRepRange,restSec:move.suggestedRestSec};
@@ -180,46 +188,49 @@ export function recommendSplit(profile:Profile,data:ReviewData,current?:Program,
  const gaps=current&&!recovery.limited?recentGaps(profile,current,data,date):new Map<MuscleRegion,string[]>();
  const high=priorities(profile);
  const focus=[...new Set([...high,...gaps.keys()])];
- const preferences={...profile,musclePriorities:{...profile.musclePriorities},goal:recovery.limited?'cut' as const:profile.goal};
- for(const muscle of gaps.keys())preferences.musclePriorities[muscle]='high';
  const gym=prepareGymPlan(profile,data,selectedIds);
  const exercises=[...gym.exercises,floorCrunch];
  const input={...data,exercises};
  const count=sessionCount(profile);
  const original=current&&reviewRoutine(profile,current,input,gym.history,date);
  const changes:Finding[]=[];
- const compatible=current&&current.sessions.length===count&&current.sessions.every(session=>session.exercises.length)&&
+ const matchesSchedule=current&&current.sessions.length===count&&
   (profile.cycleRest?current.sessions.every(item=>item.weekday===undefined):current.sessions.every(item=>item.restAfter===undefined))&&
   (profile.availabilityMode==='variable'?current.sessions.every(item=>item.weekday===undefined):
    current.sessions.filter(item=>item.weekday!==undefined).length===profile.fixedWeekdays?.length&&
    profile.fixedWeekdays?.every(day=>current.sessions.some(item=>item.weekday===day)));
  let program:Program;
  let review:RoutineReview;
+ const compatible=matchesSchedule&&current.sessions.every(session=>session.exercises.some(item=>{
+  const exercise=original?.volume.byId.get(item.exerciseId);
+  return exercise&&allowsDirect(profile,exercise);
+ }));
  if(current&&original&&compatible&&selectedIds===undefined){
   program=refine(profile,current,original,gym,focus,changes);
   review=program===current?original:reviewRoutine(profile,program,input,gym.history,date);
  }else{
   const baseline=scheduleChoice[Math.min(count,7)-1];
   const options=splits.filter(split=>splitDays[split].length<=count).flatMap(split=>{
-   const preview=gym.generate(split,preferences);
+   const preview=gym.generate(split,recovery.limited);
    if(preview.program.sessions.some(session=>!session.exercises.length))return [];
    const review=reviewRoutine(profile,preview.program,input,gym.history,date);
    const rows=review.volume.rows;
    const attention=focus.reduce((sum,muscle)=>{
     const row=rows.find(item=>item.name===muscle)!;
-    const weight=profile.priorityOrder?.includes(muscle)?1+(high.length-high.indexOf(muscle))/high.length:1;
+    const weight=high.includes(muscle)?priorityScore(profile,muscle):.5;
     return sum+(row.cycle.direct?6+Math.min(2,row.frequency)*3+Math.min(8,row.weekly.direct)*.2:0)*weight;
    },0);
-   const breadth=muscles.filter(muscle=>profile.musclePriorities[muscle]!=='low'&&rows.find(row=>row.name===muscle)?.cycle.direct).length;
+   const breadth=muscles.filter(muscle=>priorityScore(profile,muscle)>=0&&rows.find(row=>row.name===muscle)?.cycle.direct).length;
    const retained=[...review.protectedBindings].filter(id=>original?.protectedBindings.has(id)).length;
-   const overload=rows.filter(row=>review.ranges.has(row.name)&&total(row.weekly)>Number(review.ranges.get(row.name)!.split('–')[1])).length;
-   const score=attention+breadth*.25+(split===baseline?3:0)+retained*4-review.contacts.size*(recovery.limited?2:.1)-review.missing.size*.15-overload*.5-review.duplicates.size;
+   const overload=rows.filter(row=>row.name in muscleGroups&&review.ranges.has(row.name)&&total(row.weekly)>Number(review.ranges.get(row.name)!.split('–')[1])).length;
+   const overlap=new Set([...review.contacts.keys()].map(name=>name in muscleGroups?name:parentOf(name as MuscleRegion)));
+   const score=attention+breadth*.25+(split===baseline?3:0)+retained*4-overlap.size*(recovery.limited?2:.1)-review.missing.size*.15-overload*.5-review.duplicates.size;
    return [{program:preview.program,review,score}];
   }).sort((a,b)=>b.score-a.score);
   if(!options.length)return;
   program=options[0].program;
   review=options[0].review;
-  if(current)changes.push({essential:true,text:current.sessions.length===count?'Update the session schedule to match your availability. '+program.split+' fits your training days.':'Adjust '+current.sessions.length+' workouts to '+count+' for your new schedule. '+program.split+' fits the available days and equipment.'});
+  if(current)changes.push({essential:true,text:matchesSchedule?'Rebuild the affected sessions because your direct-training preferences leave a workout empty. '+program.split+' fits the available movements.':current.sessions.length===count?'Update the session schedule to match your availability. '+program.split+' fits your training days.':'Adjust '+current.sessions.length+' workouts to '+count+' for your new schedule. '+program.split+' fits the available days and equipment.'});
  }
  const used=new Set(program.sessions.flatMap(session=>session.exercises.map(item=>item.bindingId)));
  const days=review.volume.timing.days;
@@ -235,7 +246,7 @@ export function recommendSplit(profile:Profile,data:ReviewData,current?:Program,
   (missing.length?'No direct work available for '+missing.join(', ')+'. ':'')+
   (gaps.size?'Below target in two '+(days===7?'training weeks':'cycles')+': '+[...gaps.keys()].map(muscleLabel).join(', ')+'.':recovery.limited?'Review recovery before adding work.':'');
  const evidence=[schedule+' · '+profile.availabilityMode+' · '+profile.experience,
-  'High priorities: '+(high.map(muscleLabel).join(', ')||'None'),...[...gaps.values()].flat(),...review.evidence];
+  'Priorities: '+(high.map(muscle=>muscleLabel(muscle)+' · '+priorityLabels[effectivePriority(profile,muscle)]).join(', ')||'Normal'),...[...gaps.values()].flat(),...review.evidence];
  if(recovery.effort)evidence.push(recovery.effort.reason);
  return {program,setups:gym.setups.filter(setup=>used.has(setup.binding.id)),reason,evidence,samePlan:program===current,changes,review,original};
 }

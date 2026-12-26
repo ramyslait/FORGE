@@ -23,7 +23,7 @@ export function RoutinePanel({review,program,changes,original}:{review:RoutineRe
  const [region,setRegion]=useState<string>('Chest');
  const row=rows.find(item=>item.name===region)!;
  const before=original?.volume.rows.find(item=>item.name===region);
- const range=review.ranges.get(region);
+ const range=review.ranges.get(row.name);
  return <>
   {changes?.length?<Findings items={changes}/>:null}
   <details className="list-item"><summary>Cycle and muscle volume<small>{program.sessions.length} workouts · {roundNumber(timing.days)} days per cycle</small></summary>
@@ -35,6 +35,7 @@ export function RoutinePanel({review,program,changes,original}:{review:RoutineRe
      <optgroup label="Groups">{Object.keys(muscleGroups).map(name=><option key={name}>{name}</option>)}</optgroup>
      <optgroup label="Regions">{muscles.map(name=><option key={name} value={name}>{muscleLabel(name)}</option>)}</optgroup>
     </select></label>
+    <p className="muted">Priority · {row.priority}</p>
     {row.workouts.map((item,i)=><div key={i} className="line"><strong>{sessionName(program.sessions[i],program)}</strong><p>{credit(item)}</p></div>)}
     <div><h3>Complete cycle</h3><p>{credit(row.cycle)} · {roundNumber(total(row.cycle))} credited sets</p></div>
     <label>Cycle repeats<select value={repeats} onChange={event=>setRepeats(Number(event.target.value))}>{Array.from({length:52},(_,i)=><option key={i}>{i+1}</option>)}</select></label>

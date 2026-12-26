@@ -1,5 +1,6 @@
 import {coefficients,cycleVolume,dayIndex,duration,muscleGroups,roundNumber,total,type Group} from './cycle';
-import {priorities,type HistoryByMachine} from './planning-history';
+import type {HistoryByMachine} from './planning-history';
+import {allowsDirect,effectivePriority,priorities,priorityScore,priorityLabels,type MuscleKey} from './muscle-priorities';
 import {exerciseOrder} from './exercise-order';
 import {movement} from './movement';
 import {muscleLabel,type MuscleRegion,type Profile,type Program,type SessionTemplate,type VolumeTarget} from './model';
@@ -62,6 +63,12 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
    const exercise=byId.get(item.exerciseId);
    const prior=history.get(item.bindingId??'');
    const slot=key(session,position);
+   if(exercise&&!allowsDirect(profile,exercise)){
+    const reason='Skip direct work for '+exercise.primaryMuscles.filter(muscle=>effectivePriority(profile,muscle)==='none').map(muscleLabel).join(', ')+'.';
+    note(title+' · '+exercise.name+' conflicts with your priorities. '+reason,true);
+    reasons.set(slot,reason);
+    continue;
+   }
    if(!exercise||!prior&&item.bindingId!==floorCrunchBinding.id||isRestricted(exercise,data.injuries)||reports.has(item.exerciseId)){
     blocked.add(slot);
     note(title+' · Review '+(exercise?.name??'unavailable exercise')+' before training. A restriction, discomfort report or unavailable setup affects this movement.',true);
@@ -78,7 +85,7 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
     note(title+' · '+exercise.name+' repeats the same pattern and targets. Consider alternating the two to save time.');
    }
    seen.add(signature);
-   const label=focus.map(muscleLabel).join(', ');
+   const label=focus.map(muscle=>muscleLabel(muscle)+' ('+priorityLabels[effectivePriority(profile,muscle)]+')').join(', ');
    const reason=prior?.improving?'Keep this setup. Your recent performance improved here.':prior?.preferred?'Your preferred setup.':prior?.successful?'You completed the prescribed work with reps to spare.':label?'Direct work for your '+label+' priority.':'Covers '+exercise.movementPattern.toLowerCase()+' with your equipment.';
    reasons.set(slot,reason);
    if(prior&&(prior.trend.state==='Declining'||prior.trend.state==='Stagnating'&&prior.trend.samples.length>=3)){
@@ -92,21 +99,24 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
   if(first>=0)note(title+' · '+(session.manualOrder||program.split==='Custom'?'Your chosen order is preserved. Consider moving ':'Move ')+byId.get(suggested[first].exerciseId)?.name+' to position '+(first+1)+' to protect the main muscles and their assistants.');
  }
  if(missing.size)note('Missing patterns include '+[...missing].join(', ').toLowerCase()+'. Consider a swap where it fits your goals and equipment.');
- const grouped=rows.filter(row=>row.name in muscleGroups);
- const ranges=new Map<string,string>();
- for(const row of grouped){
-  const regions=muscleGroups[row.name as Group] as MuscleRegion[];
+ const ranges=new Map<MuscleKey,string>();
+ for(const row of rows){
+  const grouped=row.name in muscleGroups;
+  const regions:readonly MuscleRegion[]=grouped?muscleGroups[row.name as Group]:[row.name as MuscleRegion];
   const high=regions.some(muscle=>order.includes(muscle));
-  const low=regions.every(muscle=>profile.musclePriorities[muscle]==='low');
+  const low=regions.every(muscle=>priorityScore(profile,muscle)<0);
+  const excluded=regions.every(muscle=>effectivePriority(profile,muscle)==='none');
   const [min,max]=starting[profile.experience];
-  const shift=low?-2:high&&!recovery.limited?2:0;
+  const shift=low?-2:high&&!recovery.limited?(regions.some(muscle=>effectivePriority(profile,muscle)==='highest')?3:2):0;
   const lower=Math.max(2,min+shift),upper=max+shift;
-  ranges.set(row.name,lower+'–'+upper);
+  if(!excluded)ranges.set(row.name,lower+'–'+upper);
+  if(!grouped&&!high)continue;
+  const name=muscleLabel(row.name);
   const weekly=total(row.weekly);
   const improving=program.sessions.some(session=>session.exercises.some(item=>protectedBindings.has(item.bindingId!)&&byId.get(item.exerciseId)?.primaryMuscles.some(muscle=>regions.includes(muscle))));
-  if(weekly>upper)note(row.name+' gets '+roundNumber(weekly)+' credited sets per week. Review overlapping work and recovery before adding more.');
-  else if(!low&&weekly<lower&&(high||weekly>0||['Chest','Back','Quads','Hamstrings','Core'].includes(row.name))){
-   note(row.name+' gets '+roundNumber(weekly)+' credited sets per week. '+(improving?'Keep the productive work while performance holds.':recovery.limited?'Prioritize recovery before adding work.':'Consider redirecting a lower-priority set if progress is limited.'));
+  if(!excluded&&weekly>upper)note(name+' gets '+roundNumber(weekly)+' credited sets per week. Review overlapping work and recovery before adding more.');
+  else if(!low&&weekly<lower&&(high||weekly>0||['Chest','Back','Legs','Core'].includes(row.name))){
+   note(name+' gets '+roundNumber(weekly)+' credited sets per week. '+(improving?'Keep the productive work while performance holds.':recovery.limited?'Prioritize recovery before adding work.':'Consider redirecting a lower-priority set if progress is limited.'));
   }
   const actual=recentWork.map(record=>({day:record.day,volume:record.sets.reduce((sum,set)=>{
    const weights=regions.map(muscle=>coefficients(byId.get(set.exerciseId),muscle,profile.indirectWeight));
@@ -114,7 +124,7 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
   },0)}));
   if(actual.some((item,i)=>i>0&&actual[i-1].day-item.day<=1&&actual[i-1].volume>=1&&item.volume>=1&&actual[i-1].volume+item.volume>=4)){
    contacts.set(row.name,1);
-   note(row.name+' received overlapping work in recent back-to-back workouts. Consider spacing them out before adding sets.');
+   note(name+' received overlapping work in recent back-to-back workouts. Consider spacing them out before adding sets.');
    continue;
   }
   const slots=row.workouts.map((work,i)=>({work,offset:timing.offsets[i]})).filter(slot=>total(slot.work)>=1).sort((a,b)=>a.offset-b.offset);
@@ -123,7 +133,7 @@ export function reviewRoutine(profile:Profile,program:Program,data:ReviewData,hi
    const gap=next.offset-slot.offset+(i+1===slots.length?timing.days:0);
    if(gap<=1&&total(slot.work)+total(next.work)>=4){
     contacts.set(row.name,gap);
-    note(row.name+' has demanding work on consecutive days, including indirect sets. Space these sessions or reduce overlapping work if performance drops.');
+    note(name+' has demanding work on consecutive days, including indirect sets. Space these sessions or reduce overlapping work if performance drops.');
     break;
    }
   }

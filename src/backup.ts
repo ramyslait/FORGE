@@ -1,5 +1,6 @@
 import {db,validateProfile} from './db';
 import {muscles,now,type Profile} from './model';
+import {migratePriorities} from './muscle-priorities';
 import type {InventorySeed} from './seed';
 import {splits} from './splits';
 
@@ -71,8 +72,6 @@ function validateRows(data:Rows){
  const ref=(name:TableName,key:unknown)=>typeof key==='string'?indexes[name].get(key):undefined;
  if(data.profiles.length>1||data.settings.length>1||data.programs.filter(row=>row.approvalState==='approved').length>1||data.sessions.filter(row=>row.status==='active').length>1)throw Error('Backup contains multiple active records.');
  for(const profile of data.profiles){
-  const priorities=profile.musclePriorities as Record<string,unknown>;
-  if(muscles.some(region=>!oneOf('low','normal','high')(priorities[region])))throw Error('Backup contains invalid muscle priorities.');
   validateProfile(profile as unknown as Profile);
  }
  for(const exercise of data.exercises)if(exercise.measure!==undefined&&exercise.measure!=='seconds')throw Error('Backup contains an invalid exercise measurement.');
@@ -139,7 +138,7 @@ export function parseBackup(text:string):Backup{
     try{(row as Row)[field]=new Blob([Uint8Array.from(atob(encoded.base64),char=>char.charCodeAt(0))],{type:encoded.type})}
     catch{throw Error('Backup has corrupted image data.')}
    }
-   return row;
+   return name==='profiles'?migratePriorities(row as unknown as Profile) as unknown as Row:row;
   });
  }
  validateRows(data);

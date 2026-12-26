@@ -1,6 +1,7 @@
 import Dexie, {type Table} from 'dexie';
 import type {Profile,InjuryRecord,Equipment,Exercise,ExerciseMachineBinding,HistoricalWeightNote,Program,WorkoutSession,SetRecord,VolumeTarget,ProgramProposal,ProgressPhoto,Settings,BodyweightEntry,TrainingPreference} from './model';
 import {id,muscles} from './model';
+import {migratePriorities,validatePriorities} from './muscle-priorities';
 import {emptyInventory,type InventorySeed} from './seed';
 import type {WorkoutState} from './training';
 
@@ -36,6 +37,10 @@ export class ForgeDB extends Dexie {
    }
   });
   this.version(4).stores({...schema,workoutStates:'id',bodyweights:'id,date',trainingPreferences:'id'});
+  this.version(5).stores({...schema,workoutStates:'id',bodyweights:'id,date',trainingPreferences:'id'}).upgrade(async transaction=>{
+   const profiles=transaction.table<Profile>('profiles');
+   for(const profile of await profiles.toArray())await profiles.put(migratePriorities(profile));
+  });
  }
 }
 export const db=new ForgeDB();
@@ -43,7 +48,7 @@ export function validateProfile(profile:Profile) {
  if(profile.cycleRest!==undefined&&(!Array.isArray(profile.cycleRest)||profile.availabilityMode!=='variable'||!profile.cycleRest.length||profile.cycleRest.length>14||profile.cycleRest.some(n=>!Number.isInteger(n)||n<0||n>14)))throw Error('Choose 1–14 rotations and 0–14 rest days after each.');
  if(profile.maxMinutes!==undefined&&(!Number.isInteger(profile.maxMinutes)||profile.maxMinutes<10||profile.maxMinutes>240))throw Error('Choose a workout limit of 10–240 minutes.');
  if(profile.indirectWeight!==undefined&&!(profile.indirectWeight>=0&&profile.indirectWeight<=1&&Number.isFinite(profile.indirectWeight)))throw Error('Indirect set credit must be between 0 and 1.');
- if(profile.priorityOrder!==undefined&&(!Array.isArray(profile.priorityOrder)||profile.priorityOrder.some(m=>!muscles.includes(m))||new Set(profile.priorityOrder).size!==profile.priorityOrder.length))throw Error('Invalid muscle ranking.');
+ validatePriorities(profile.musclePriorities);
  if(profile.preferredBindings!==undefined&&(!Array.isArray(profile.preferredBindings)||profile.preferredBindings.some(id=>typeof id!=='string')))throw Error('Invalid exercise preferences.');
  if(profile.recovery!==undefined&&(!profile.recovery||!Number.isFinite(Date.parse(profile.recovery.date))||typeof profile.recovery.fatigue!=='boolean'||!Array.isArray(profile.recovery.sore)||profile.recovery.sore.some(m=>!muscles.includes(m))))throw Error('Invalid recovery check-in.');
  if(!profile.username.trim() || !profile.birthday || profile.birthday>new Date().toISOString().slice(0,10) ||

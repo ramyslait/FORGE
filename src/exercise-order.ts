@@ -1,15 +1,15 @@
 import {isCompound,movement,muscleLoad} from './movement';
-import {importance,priorities,type HistoryByMachine} from './planning-history';
+import type {HistoryByMachine} from './planning-history';
+import {importance} from './muscle-priorities';
 import type {Exercise,MuscleRegion,Profile,SessionTemplate} from './model';
 
 type Item=SessionTemplate['exercises'][number];
 export function exerciseOrder(profile:Profile,items:Item[],exercises:Map<string,Exercise>,history?:HistoryByMachine){
- const ranked=priorities(profile);
  const remaining=items.map((item,index)=>{
   const exercise=exercises.get(item.exerciseId);
   const role=exercise?movement(exercise):'unknown';
   const compound=exercise&&isCompound(exercise);
-  const priority=exercise?importance(profile,exercise,ranked):0;
+  const priority=exercise?importance(profile,exercise):0;
   const tier=compound?0:role==='core'||role==='Conditioning'?3:['Biceps','Triceps','Grip','Calf'].includes(role)?2:1;
   const load=exercise?muscleLoad(exercise):new Map<MuscleRegion,number>();
   const prior=history?.get(item.bindingId??'');

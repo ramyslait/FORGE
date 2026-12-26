@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {db} from './db';
 import {workUnit} from './catalog';
 import {coefficients,performance,sessionSignals,volumeRows,volumeWindow,windowLabel} from './adaptation';
+import {priorityLabels} from './muscle-priorities';
 import {MuscleMap} from './muscle-map';
 import {Photos} from './photos';
 import {completedWork,type WorkoutState} from './training';
@@ -102,7 +103,7 @@ export function Progress({data,profile,program,view,includeFailure,onFailure}:{d
    {observations.signals.length?observations.signals.map(signal=><p key={signal.code+signal.reason}>{signal.reason}</p>):<p className="muted">{observations.hasTwoSessions?'No repeated effort, volume, or discomfort signal in the last two sessions in range.':'Complete two workouts with logged effort in the selected range to assess repeated signals.'}</p>}
   </section>
   </>:<>
-  <VolumeDetails row={row} side={side} setSide={setSide} select={select} rows={rows} priority={profile.musclePriorities[muscle]} exerciseStats={exerciseStats}/>
+  <VolumeDetails row={row} side={side} setSide={setSide} select={select} rows={rows} priority={priorityLabels[row.priority]} exerciseStats={exerciseStats}/>
   <section className="panel stack"><h2>Machine performance</h2>
    <p className="muted">Performance compares rep-adjusted sets or timed holds on the same confirmed binding in the selected range.</p>
    {mostImproved?<p>Most improved · {mostImproved.binding.bindingName} · +{format(mostImproved.trend.delta!)}%</p>:<p className="muted">Most improved · Two comparable sessions on one machine and a gain above 1% are needed.</p>}

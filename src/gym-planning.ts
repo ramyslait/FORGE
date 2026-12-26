@@ -126,8 +126,8 @@ export function prepareGymPlan(profile:Profile,data:GymData,selectedIds?:string[
  const available=[...bindings,...setups.map(setup=>setup.binding)];
  const history=trainingHistory(profile,exercises,available,data.sessions,data.sets,data.workoutStates);
  const injuries=avoided.size?[...data.injuries,{id:'reported',area:'',muscleOrJoint:'',date:'',status:'current' as const,discomfortMovements:[],avoidExercises:[...avoided],notes:''}]:data.injuries;
- return {exercises,available,history,injuries,setups,generate:(split:Exclude<Split,'Custom'>,preferences=profile):GymPlanPreview=>{
-  const program=generateProgram(preferences,split,exercises,available,injuries,data.sessions,data.sets,history);
+ return {exercises,available,history,injuries,setups,generate:(split:Exclude<Split,'Custom'>,recoveryLimited=false):GymPlanPreview=>{
+  const program=generateProgram(profile,split,exercises,available,injuries,data.sessions,data.sets,history,recoveryLimited);
   const used=new Set(program.sessions.flatMap(session=>session.exercises.map(item=>item.bindingId)));
   return {program,setups:setups.filter(setup=>used.has(setup.binding.id))};
  }};

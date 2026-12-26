@@ -186,7 +186,8 @@ function musclesFor(group:Group,name:string,label:string){
  if(name.includes('Lateral raise')||name.includes('Upright row'))return ['lateralDelts'] as const;
  if(/rear delt|reverse pec|face pull/i.test(name))return ['rearDelts'] as const;
  if(/shrug|prone y raise/i.test(name))return ['upperBack'] as const;
- if(/lumbar|back extension/i.test(name)&&!text.includes('reverse hyper'))return ['lowerBack'] as const;
+ if(name==='Lumbar extension')return ['spinalErectors'] as const;
+ if(/back extension/i.test(name)&&!text.includes('reverse hyper'))return ['lowerBack'] as const;
  if(/scapular retraction/i.test(name))return ['middleBack'] as const;
  if(/kickback/i.test(name)&&group.pattern==='Hip dominant')return ['glutes'] as const;
  if(/crunch|dragon flag|v-up/i.test(name))return ['abs'] as const;
@@ -250,8 +251,8 @@ const familyTargets:Record<string,MuscleRegion[]>={
  'Calf raise':['calves'],'Standing calf raise':['calves'],'Seated calf raise':['calves'],'Horizontal calf press':['calves'],
  'Biceps curl':['biceps','brachialis'],'Preacher curl bench':['biceps','brachialis'],
  'Seated dip':['triceps','lowerChest'],'Triceps extension':['triceps'],'Assisted pull-up and dip':['lats','biceps','triceps','lowerChest'],
- 'Ab crunch':['abs'],'Rotary torso':['obliques'],'Back extension':['lowerBack','glutes','hamstrings'],
- '45° back extension bench':['lowerBack','glutes','hamstrings'],'Glute-ham developer':['hamstrings','glutes','lowerBack'],'Reverse hyper':['glutes','hamstrings','lowerBack'],
+ 'Ab crunch':['abs'],'Rotary torso':['obliques'],'Back extension':['lowerBack','spinalErectors','glutes','hamstrings'],
+ '45° back extension bench':['lowerBack','spinalErectors','glutes','hamstrings'],'Glute-ham developer':['hamstrings','glutes','lowerBack'],'Reverse hyper':['glutes','hamstrings','lowerBack'],
  'Pull-up bar':['lats','biceps','forearms'],'Dip bars':['lowerChest','triceps'],'Captain’s chair':['abs','obliques'],
  'Exercise mat':['abs','obliques','otherCore','middleChest','glutes','abductors','adductors'],
  'Ab wheel':['abs','otherCore'],'Wrist roller':['forearms'],'Hand gripper':['forearms'],'Plate-loaded gripper':['forearms'],

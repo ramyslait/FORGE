@@ -1,17 +1,5 @@
-import {muscles,type Exercise,type ExerciseMachineBinding,type MuscleRegion,type Profile,type SetRecord,type WorkoutSession} from './model';
+import type {Exercise,ExerciseMachineBinding,Profile,SetRecord,WorkoutSession} from './model';
 import {bindingHistory,completedWork,performance,type WorkoutState} from './training';
-
-export function priorities(profile:Profile){
- return [...new Set([...(profile.priorityOrder??[]),...muscles])].filter(muscle=>profile.musclePriorities[muscle]==='high');
-}
-export function importance(profile:Profile,exercise:Exercise,order=priorities(profile)){
- const rank=(muscle:MuscleRegion)=>{
-  if(profile.musclePriorities[muscle]==='low')return -1;
-  if(profile.musclePriorities[muscle]!=='high')return 0;
-  return profile.priorityOrder?.includes(muscle)?order.length-order.indexOf(muscle)+1:1;
- };
- return Math.max(-1,...exercise.primaryMuscles.map(rank));
-}
 
 export function trainingHistory(profile:Profile,exercises:Exercise[],bindings:ExerciseMachineBinding[],sessions:WorkoutSession[],records:SetRecord[],states:WorkoutState[]=[]){
  const byId=new Map(exercises.map(item=>[item.id,item]));

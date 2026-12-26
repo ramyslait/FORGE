@@ -1,4 +1,5 @@
 import {db} from './db';
+import {effectivePriority} from './muscle-priorities';
 import {coefficients,cycleTiming,roundNumber} from './cycle';
 export {coefficients} from './cycle';
 import {storeProgramExerciseReferences} from './floor-crunch';
@@ -50,7 +51,7 @@ export function volumeRows(profile:Profile,program:Program|undefined,exercises:E
   const priorVolume=priorSets.reduce((total,set)=>total+count(set).primary+count(set).secondary,0);
   const trend=frequency>=2&&new Set(priorSets.map(set=>set.sessionId)).size>=2?primary+secondary-priorVolume:undefined;
   const target=targets.find(target=>target.muscle===muscle&&target.window===window);
-  return {muscle,window,target:target?.targetSets??(program?roundNumber(sum(approved)*7/days):undefined),
+  return {muscle,priority:effectivePriority(profile,muscle),window,target:target?.targetSets??(program?roundNumber(sum(approved)*7/days):undefined),
    reason:target?.computedFrom??'PROGRAM_VOLUME · Average weekly sets from your '+roundNumber(days)+'-day cycle, including indirect credit.',
    completed:primary+secondary,remaining:sum(pending),primary,secondary,frequency,trend};
  });

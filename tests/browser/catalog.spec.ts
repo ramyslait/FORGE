@@ -94,6 +94,7 @@ test('schedule a bodyweight plank and log a first set in seconds',async({page})=
  await page.getByLabel('Bodyweight (kg)').fill('70');
  await page.getByLabel('Days per week').fill('1');
  await page.getByText('Muscle priorities',{exact:true}).click();
+ await page.locator('summary').filter({hasText:'Core'}).click();
  await page.getByRole('combobox',{name:'Abs',exact:true}).selectOption('high');
  await page.getByRole('button',{name:'Create profile'}).click();
  await page.getByRole('button',{name:'Choose a split'}).click();

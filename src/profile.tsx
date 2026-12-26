@@ -3,23 +3,25 @@ import {saveProfile} from './db';
 import {parseInventory} from './backup';
 import type {InventorySeed} from './seed';
 import {weekdayNames} from './engine';
-import {muscles,muscleLabel,now,type Profile,type Priority,type ExerciseMachineBinding,type MuscleRegion} from './model';
+import {muscleLabel,now,type Profile,type Priority,type ExerciseMachineBinding} from './model';
 import {cycleDays,roundNumber} from './cycle';
-import {priorities} from './planning-history';
+import {groups,muscleGroups,priorityLabels,level,type MuscleKey} from './muscle-priorities';
 
 export function ProfileForm({profile,onSave,bindings=[]}:{profile?:Profile;onSave:()=>void;bindings?:ExerciseMachineBinding[]}){
- const [draft,setDraft]=useState<Profile>(profile??{id:'profile',username:'',birthday:'',heightCm:0,weightKg:0,goal:'maintain',experience:'beginner',availabilityMode:'variable',daysPerWeek:3,fixedWeekdays:[],musclePriorities:Object.fromEntries(muscles.map(muscle=>[muscle,'normal'])) as Profile['musclePriorities'],createdAt:now(),updatedAt:now()});
+ const [draft,setDraft]=useState<Profile>(profile??{id:'profile',username:'',birthday:'',heightCm:0,weightKg:0,goal:'maintain',experience:'beginner',availabilityMode:'variable',daysPerWeek:3,fixedWeekdays:[],musclePriorities:{},createdAt:now(),updatedAt:now()});
  const [error,setError]=useState('');
  const [saving,setSaving]=useState(false);
  const [seed,setSeed]=useState<InventorySeed>();
  const [reading,setReading]=useState(false);
  const [invalidImport,setInvalidImport]=useState(false);
  const edit=<K extends keyof Profile>(key:K,value:Profile[K])=>setDraft(current=>({...current,[key]:value}));
- const order=priorities(draft);
- const setPriority=(muscle:MuscleRegion,value:Priority)=>setDraft(current=>({...current,
-  musclePriorities:{...current.musclePriorities,[muscle]:value},
-  priorityOrder:value==='high'?[...order.filter(item=>item!==muscle),muscle]:order.filter(item=>item!==muscle)
- }));
+ const setPriority=(muscle:MuscleKey,value:Priority|'')=>setDraft(current=>{
+  const musclePriorities={...current.musclePriorities};
+  if(value)musclePriorities[muscle]=value;
+  else delete musclePriorities[muscle];
+  return {...current,musclePriorities};
+ });
+ const options=Object.entries(priorityLabels).map(([value,label])=><option value={value} key={value}>{label}</option>);
  const rest=draft.cycleRest;
  return <form className="stack" onSubmit={async event=>{
   event.preventDefault();setError('');setSaving(true);
@@ -54,9 +56,19 @@ export function ProfileForm({profile,onSave,bindings=[]}:{profile?:Profile;onSav
    {draft.availabilityMode!=='variable'&&<fieldset><legend>Pinned weekdays</legend><div className="chips">{weekdayNames.map((day,index)=><button key={day} type="button" aria-pressed={draft.fixedWeekdays?.includes(index)??false} onClick={()=>edit('fixedWeekdays',draft.fixedWeekdays?.includes(index)?draft.fixedWeekdays.filter(value=>value!==index):[...draft.fixedWeekdays??[],index])}>{day}</button>)}</div></fieldset>}
    <p className="muted">Volume window · {draft.availabilityMode==='variable'?'Trailing 7 days':'Calendar week (Monday–Sunday)'}</p>
    <details><summary>Muscle priorities</summary>
-    <p className="muted">Mark muscles high in order of importance. Move a priority up to train it earlier.</p>
-    {order.map((muscle,i)=><div key={muscle} className="spread line"><span>{i+1}. {muscleLabel(muscle)}</span>{i>0&&<button type="button" onClick={()=>{const next=[...order];next.splice(i,1);next.splice(i-1,0,muscle);edit('priorityOrder',next)}}>Move up</button>}</div>)}
-    <div className="columns priorities">{muscles.map(muscle=><label key={muscle}>{muscleLabel(muscle)}<select value={draft.musclePriorities[muscle]} onChange={event=>setPriority(muscle,event.target.value as Priority)}>{['low','normal','high'].map(value=><option key={value}>{value}</option>)}</select></label>)}</div>
+    <p className="muted">Set a group once. Regions follow it unless you choose their own level. Indirect work can still count when direct training is off.</p>
+    {groups.map(group=><details className="list-item" key={group}>
+     <summary>{group}<small>{priorityLabels[level(draft.musclePriorities[group])??'normal']} · {muscleGroups[group].filter(muscle=>draft.musclePriorities[muscle]!==undefined).length} overrides</small></summary>
+     <div className="stack">
+      <label>Overall {group.toLowerCase()}<select value={level(draft.musclePriorities[group])??'normal'} onChange={event=>setPriority(group,event.target.value as Priority)}>{options}</select></label>
+      {muscleGroups[group].map(muscle=><label key={muscle}>{muscleLabel(muscle)}
+       <select value={level(draft.musclePriorities[muscle])??''} onChange={event=>setPriority(muscle,event.target.value as Priority|'')}>
+        <option value="">Use group · {priorityLabels[level(draft.musclePriorities[group])??'normal']}</option>{options}
+       </select>
+       {typeof draft.musclePriorities[muscle]==='object'&&<small>Previous High ranking retained. Choose another level to clear it.</small>}
+      </label>)}
+     </div>
+    </details>)}
    </details>
    <details><summary>Workout limits and preferences</summary><div className="stack">
     <label>Maximum workout minutes<input type="number" min="10" max="240" placeholder="No limit" value={draft.maxMinutes??''} onChange={event=>edit('maxMinutes',event.target.value?event.target.valueAsNumber:undefined)}/></label>

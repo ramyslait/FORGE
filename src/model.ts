@@ -1,15 +1,13 @@
-export const muscles = ['upperChest','middleChest','lowerChest','lats','upperBack','middleBack','lowerBack','frontDelts','lateralDelts','rearDelts','biceps','brachialis','triceps','forearms','quads','hamstrings','glutes','adductors','abductors','calves','abs','obliques','otherCore'] as const;
-export type MuscleRegion = typeof muscles[number];
-export const muscleLabel = (muscle: MuscleRegion) => muscle.replace(/([A-Z])/g,' $1').replace(/^./,letter=>letter.toUpperCase());
+import type {MuscleRegion,PriorityConfig} from './muscle-priorities';
+export {muscles,muscleLabel,type MuscleRegion,type Priority} from './muscle-priorities';
 export type Unit = 'kg'|'lb';
 export type RecordingMode = 'per-side'|'total';
 export type Experience = 'beginner'|'intermediate'|'advanced';
 export type Window = 'calendar-week'|'trailing-7d';
-export type Priority = 'low'|'normal'|'high';
 export interface Profile {
  id:string;username:string;birthday:string;heightCm:number;weightKg:number;goal:'bulk'|'maintain'|'cut';experience:Experience;
- availabilityMode:'fixed'|'variable'|'mixed';fixedWeekdays?:number[];daysPerWeek:number;musclePriorities:Record<MuscleRegion,Priority>;
- cycleRest?:number[];maxMinutes?:number;priorityOrder?:MuscleRegion[];indirectWeight?:number;preferredBindings?:string[];
+ availabilityMode:'fixed'|'variable'|'mixed';fixedWeekdays?:number[];daysPerWeek:number;musclePriorities:PriorityConfig;
+ cycleRest?:number[];maxMinutes?:number;indirectWeight?:number;preferredBindings?:string[];
  recovery?:{date:string;fatigue:boolean;sore:MuscleRegion[]};
  createdAt:string;updatedAt:string;
 }

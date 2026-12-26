@@ -1,5 +1,7 @@
 import {muscles,type Exercise,type MuscleRegion,type Profile,type Program,type SessionTemplate,type SetRecord,type WorkoutSession} from './model';
 import {completedWork} from './training';
+import {muscleGroups,groups,prioritySummary,type MuscleKey} from './muscle-priorities';
+export {muscleGroups,type Group} from './muscle-priorities';
 
 export const sessionCount=(profile:Profile)=>profile.cycleRest?.length??profile.daysPerWeek;
 export const cycleDays=(rest:number[])=>rest.reduce((sum,days)=>sum+1+days,0);
@@ -52,13 +54,6 @@ export function cycleTiming(profile:Profile,program:Program,sessions:WorkoutSess
  return {days,planned,observed,offsets,rounds,durations,explicit,fixed};
 }
 
-export const muscleGroups={
- Chest:['upperChest','middleChest','lowerChest'],Back:['lats','upperBack','middleBack','lowerBack'],
- Shoulders:['frontDelts','lateralDelts','rearDelts'],Biceps:['biceps','brachialis'],Triceps:['triceps'],
- Forearms:['forearms'],Quads:['quads'],Hamstrings:['hamstrings'],Glutes:['glutes'],Hips:['abductors','adductors'],
- Calves:['calves'],Core:['abs','obliques','otherCore']
-} satisfies Record<string,MuscleRegion[]>;
-export type Group=keyof typeof muscleGroups;
 export type Credit={direct:number;indirect:number};
 export const total=(credit:Credit)=>credit.direct+credit.indirect;
 export const roundNumber=(n:number)=>Number(n.toFixed(2));
@@ -66,7 +61,6 @@ export const roundNumber=(n:number)=>Number(n.toFixed(2));
 export function cycleVolume(profile:Profile,program:Program,exercises:Exercise[],sessions:WorkoutSession[]=[],sets:SetRecord[]=[],date=new Date()){
  const timing=cycleTiming(profile,program,sessions,date);
  const byId=new Map(exercises.map(item=>[item.id,item]));
- const groups=Object.entries(muscleGroups) as [Group,MuscleRegion[]][];
  const measure=(items:{exerciseId:string;sets:number}[],regions:readonly MuscleRegion[])=>{
   const value:Credit={direct:0,indirect:0};
   for(const item of items){
@@ -81,13 +75,14 @@ export function cycleVolume(profile:Profile,program:Program,exercises:Exercise[]
  const completedIds=new Set(timing.rounds.slice(0,timing.durations.length).flat().map(session=>session.id));
  const logged=sets.filter(set=>completedIds.has(set.sessionId)&&completedWork(set)).map(set=>({exerciseId:set.exerciseId,sets:1}));
  const elapsed=timing.durations.reduce((sum,days)=>sum+days,0);
- const rows=[...groups,...muscles.map(muscle=>[muscle,[muscle]] as const)].map(([name,regions])=>{
+ const rows=[...groups,...muscles].map((name:MuscleKey)=>{
+  const regions:readonly MuscleRegion[]=name in muscleGroups?muscleGroups[name as keyof typeof muscleGroups]:[name as MuscleRegion];
   const workouts=program.sessions.map(item=>measure(item.exercises,regions));
   const cycle=workouts.reduce((sum,item)=>({direct:sum.direct+item.direct,indirect:sum.indirect+item.indirect}),{direct:0,indirect:0});
   const weekly={direct:cycle.direct*7/timing.days,indirect:cycle.indirect*7/timing.days};
   const actual=measure(logged,regions);
   const actualWeekly=elapsed&&timing.durations.every(days=>days>0)?{direct:actual.direct*7/elapsed,indirect:actual.indirect*7/elapsed}:undefined;
-  return {name,workouts,cycle,weekly,actualWeekly,frequency:workouts.filter(item=>item.direct>0).length*7/timing.days};
+  return {name,priority:prioritySummary(profile,name),workouts,cycle,weekly,actualWeekly,frequency:workouts.filter(item=>item.direct>0).length*7/timing.days};
  });
  return {timing,rows,byId};
 }

@@ -11,7 +11,7 @@ const program:Program={id:'pg-1',version:1,split:'Full Body',approvalState:'appr
 const set:SetRecord={id:'set-1',sessionId:'session-1',exerciseId:'EX001',bindingId:'B001',unit:'kg',recordingMode:'total',weightMagnitude:30,reps:11,rir:2,setType:'working',completed:true,notes:'=untrusted',timestamp};
 test('backup round trip preserves IDs, photos, and history through overwrite',async()=>{
  const source=new ForgeDB('backup-source'),target=new ForgeDB('backup-target');
- const preferences:Profile={...profile,cycleRest:[1,1,1],maxMinutes:45,priorityOrder:['upperChest','biceps'],indirectWeight:.25,preferredBindings:['B001'],recovery:{date:timestamp,fatigue:false,sore:['quads']}};
+ const preferences:Profile={...profile,cycleRest:[1,1,1],maxMinutes:45,musclePriorities:{Chest:'high',upperChest:'normal',biceps:'highest',spinalErectors:'none'},indirectWeight:.25,preferredBindings:['B001'],recovery:{date:timestamp,fatigue:false,sore:['quads']}};
  await saveProfile(preferences,source,seed);
  await saveProfile({...profile,username:'Other'},target);
  await source.programs.add(program);

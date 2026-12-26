@@ -3,30 +3,34 @@ import {id,muscles,muscleLabel,now,type Exercise,type ExerciseMachineBinding,typ
 
 import {splitDays} from './splits';
 import {cycleDays,dayIndex,duration,sessionCount} from './cycle';
-import {importance,priorities,trainingHistory,type HistoryByMachine} from './planning-history';
+import {trainingHistory,type HistoryByMachine} from './planning-history';
+import {allowsDirect,effectivePriority,importance,isFocus,priorities} from './muscle-priorities';
 import {exerciseOrder} from './exercise-order';
 import {isCompound,movement} from './movement';
 export {splits,weekdayNames} from './splits';
 const experienceRank={beginner:0,intermediate:1,advanced:2};
 
-export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,exercises:Exercise[],bindings:ExerciseMachineBinding[],injuries:InjuryRecord[],sessions:WorkoutSession[]=[],records:SetRecord[]=[],history:HistoryByMachine=trainingHistory(profile,exercises,bindings,sessions,records)):Program {
- const eligible=(exercise:Exercise)=>experienceRank[exercise.difficulty]<=experienceRank[profile.experience]
+export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,exercises:Exercise[],bindings:ExerciseMachineBinding[],injuries:InjuryRecord[],sessions:WorkoutSession[]=[],records:SetRecord[]=[],history:HistoryByMachine=trainingHistory(profile,exercises,bindings,sessions,records),recoveryLimited=false):Program {
+ const eligible=(exercise:Exercise)=>allowsDirect(profile,exercise)&&experienceRank[exercise.difficulty]<=experienceRank[profile.experience]
   && exercise.movementPattern!=='Conditioning'
   && !injuries.some(injury=>injury.status!=='historical'&&(injury.avoidExercises.includes(exercise.id)||injury.discomfortMovements.includes(exercise.movementPattern)||exercise.primaryMuscles.some(muscle=>muscle===injury.muscleOrJoint)));
  const bound=new Set(bindings.map(binding=>binding.exerciseId));
  const allowed=exercises.filter(exercise=>eligible(exercise)&&bound.has(exercise.id));
  const confirmedIds=new Set(bindings.filter(binding=>binding.configurationConfirmed).map(binding=>binding.exerciseId));
  const confirmed=(exercise:Exercise)=>exercise===floorCrunch||confirmedIds.has(exercise.id);
- const useFloorCrunch=profile.musclePriorities.abs==='high'&&eligible(floorCrunch)&&!allowed.some(exercise=>exercise.primaryMuscles.includes('abs')&&confirmed(exercise));
+ const useFloorCrunch=isFocus(profile,'abs')&&eligible(floorCrunch)&&!allowed.some(exercise=>exercise.primaryMuscles.includes('abs')&&confirmed(exercise));
  const priorityChoices=useFloorCrunch?[...allowed,floorCrunch]:allowed;
  const days=splitDays[split];
  const weekdays=profile.availabilityMode==='variable'?[]:[...profile.fixedWeekdays??[]].sort((a,b)=>(a+6)%7-(b+6)%7);
  const recent=sessions.filter(session=>session.status==='completed').sort((a,b)=>b.startedAt.localeCompare(a.startedAt)).slice(0,2);
  const recentIds=new Set(recent.map(session=>session.id));
  const hardSessions=new Set(records.filter(set=>recentIds.has(set.sessionId)&&set.completed&&set.setType==='working'&&set.rir===0).map(set=>set.sessionId));
- const sets=profile.experience==='beginner'||profile.goal==='cut'||hardSessions.size>=2?2:3;
+ const check=profile.recovery;
+ const age=Date.now()-Date.parse(check?.date??'');
+ const caution=recoveryLimited||hardSessions.size>=2||profile.goal==='cut'||age>=0&&age<172800000&&!!(check?.fatigue||check?.sore.length);
+ const sets=profile.experience==='beginner'||caution?2:3;
  const order=priorities(profile);
- const score=(exercise:Exercise)=>importance(profile,exercise,order);
+ const score=(exercise:Exercise)=>importance(profile,exercise);
  const byExercise=new Map<string,ExerciseMachineBinding>();
  const logCounts=new Map<string,number>();
  for(const set of records)if(set.completed&&set.setType==='working')logCounts.set(set.bindingId,(logCounts.get(set.bindingId)??0)+1);
@@ -66,7 +70,8 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
    used.add(slot);
    return true;
   });
-  const choices=[...distinct,...accessories];
+  const selectionScore=(exercise:Exercise)=>exercise.primaryMuscles.some(muscle=>effectivePriority(profile,muscle)==='highest')?3:Math.min(0,score(exercise));
+  const choices=[...distinct,...accessories].sort((a,b)=>selectionScore(b)-selectionScore(a));
   const unique=new Set<string>();
   return choices.filter(item=>{
    const key=movement(item)+':'+[...item.primaryMuscles].sort().join(',');
@@ -97,7 +102,10 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
   return false;
  };
  for(const muscle of order)if(!direct(muscle).length)reserveSlot(muscle);
- if(order.includes('abs')&&direct('abs').length===1&&selections.length>1)reserveSlot('abs');
+ for(const muscle of order){
+  const targetDays=effectivePriority(profile,muscle)==='highest'||muscle==='abs'?2:1;
+  if(!caution&&direct(muscle).length<targetDays&&selections.length>1)reserveSlot(muscle);
+ }
  const byId=new Map([...priorityChoices].map(item=>[item.id,item]));
  const templates=selections.map((selected,slot)=>{
   const day=days[slot%days.length];
@@ -106,9 +114,10 @@ export function generateProgram(profile:Profile,split:Exclude<Split,'Custom'>,ex
     const bindingId=exercise===floorCrunch?floorCrunchBinding.id:byExercise.get(exercise.id)?.id;
     const prior=history.get(bindingId??'');
     const keep=prior?.successful?prior.plan:undefined;
-    const caution=hardSessions.size>=2||profile.goal==='cut';
-    const count=score(exercise)<0?Math.max(1,sets-1):score(exercise)>0&&!caution?Math.max(3,sets):sets;
-    return {exerciseId:exercise.id,bindingId,sets:keep?.sets??count,repRange:keep?.repRange??exercise.suggestedRepRange,restSec:keep?.restSec??exercise.suggestedRestSec,order};
+    const stalled=prior?.trend.state==='Declining'||prior?.trend.state==='Stagnating';
+    const count=score(exercise)<0?Math.max(1,sets-1):score(exercise)>0&&!caution&&!stalled?Math.max(3,sets):sets;
+    const workingSets=stalled&&prior?.plan?Math.min(count,prior.plan.sets):keep?.sets??count;
+    return {exerciseId:exercise.id,bindingId,sets:workingSets,repRange:keep?.repRange??exercise.suggestedRepRange,restSec:keep?.restSec??exercise.suggestedRestSec,order};
    })};
   template.exercises=exerciseOrder(profile,template.exercises,byId,history).map((item,order)=>{
    const exercise=byId.get(item.exerciseId)!;

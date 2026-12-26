@@ -1,3 +1,4 @@
+import {ColorSelect} from './color-select';
 import {useMemo,useState} from 'react';
 import {equipmentTargets} from './catalog';
 import {machineCatalog,machineOptions,type Machine,type MachineData,type MachineOption} from './machine-catalog';
@@ -34,7 +35,7 @@ export function MachinePicker({data,onAdd,onEdit,onUse,exercise,existing,exclude
   <label>Search machines<input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Name, manufacturer or resistance"/></label>
   <div className="spread">
    {exercise?<span className="muted">{exercise.primaryMuscles.map(muscleLabel).join(', ')} · {exercise.movementPattern}</span>:
-    <label>Target muscle<select value={muscle} onChange={event=>setMuscle(event.target.value as MuscleRegion|'')}><option value="">All muscles</option>{muscles.map(item=><option key={item} value={item}>{muscleLabel(item)}</option>)}</select></label>}
+    <label>Target muscle<ColorSelect value={muscle} onChange={event=>setMuscle(event.target.value as MuscleRegion|'')}><option value="">All muscles</option>{muscles.map(item=><option key={item} value={item}>{muscleLabel(item)}</option>)}</ColorSelect></label>}
    <button type="button" onClick={onAdd}>Add machine</button>
   </div>
   {exercise&&<p className="muted">Each machine keeps its own loads and progression.</p>}
@@ -68,7 +69,7 @@ export function MachinePicker({data,onAdd,onEdit,onUse,exercise,existing,exclude
   </div>
   {exercise&&matches.some(row=>'match' in row&&row.match==='Different')&&<button type="button" onClick={()=>setShowDifferent(!showDifferent)}>{showDifferent?'Hide different movements':'Show why other machines differ'}</button>}
   {!exercise&&selected.length>0&&<div className="stack">
-   <label>Gym load unit<select value={unit} onChange={event=>setUnit(event.target.value as Unit)}><option>kg</option><option>lb</option></select></label>
+   <label>Gym load unit<ColorSelect value={unit} onChange={event=>setUnit(event.target.value as Unit)}><option>kg</option><option>lb</option></ColorSelect></label>
    <button type="button" disabled={busy} className="primary" onClick={add}>Add selected machines ({selected.length})</button>
   </div>}
   {notice&&<p role="status">{notice}</p>}

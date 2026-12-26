@@ -1,3 +1,5 @@
+import {toneAt} from './menu-colors';
+import {ColorSelect} from './color-select';
 import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {ArrowRight,Check,Timer} from 'lucide-react';
@@ -25,17 +27,17 @@ export function WorkoutPicker({data,program,next,selectedId,onChoose,onStart}:Wo
  const rest=restRemaining(program,data.sessions);
  const names=(session:SessionTemplate)=>session.exercises.map(item=>data.exercises.find(exercise=>exercise.id===item.exerciseId)?.name??item.exerciseId);
  return <>
-  <div>
+  <div className="workout-name" data-tone={toneAt(choices.indexOf(selected))}>
    <p className="eyebrow">{rest?'Rest recommended today':selected===next?'Recommended workout':'Your choice'}</p>
    {rest>0&&<p className="muted">{rest} {rest===1?'day':'days'} until the next planned workout. You can still train today.</p>}
    <h2>{sessionName(selected,program)}</h2>
    <p className="muted">{program.split} · {selected.exercises.length} exercises</p>
   </div>
   <button className="primary spread" onClick={()=>onStart(selected)}>Start workout<ArrowRight size={19}/></button>
-  {choices.length>1&&<details className="home-exercises" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
+  {choices.length>1&&<details data-tone="blue" className="home-exercises" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
    <summary>Choose another workout</summary>
    <div className="stack workout-choices">
-    {choices.map(item=><button className="spread" key={item.id} aria-pressed={item===selected} onClick={()=>{
+    {choices.map((item,index)=><button data-tone={toneAt(index)} className="spread" key={item.id} aria-pressed={item===selected} onClick={()=>{
      onChoose(item.id);
      setOpen(false);
      window.scrollTo(0,0);
@@ -47,7 +49,7 @@ export function WorkoutPicker({data,program,next,selectedId,onChoose,onStart}:Wo
     </button>)}
    </div>
   </details>}
-  <details className="home-exercises" key={selected.id}><summary>Workout exercises</summary>
+  <details data-tone="teal" className="home-exercises" key={selected.id}><summary>Workout exercises</summary>
    <ol>{names(selected).map((name,index)=><li key={index}>{name}<small>{selected.exercises[index].sets} sets</small></li>)}</ol>
   </details>
  </>;
@@ -59,7 +61,7 @@ export function Workout({data,program,next,onProgram,selectedId,onChoose}:Omit<W
  const state=useLiveQuery(()=>active?db.workoutStates.get(active.id):undefined,[active?.id]);
  if(active&&state)return <ActiveWorkout key={active.id} data={data} workout={active} state={state} onFinish={setSummary}/>;
  if(active)return <p role="status">Recovering workout…</p>;
- return <><section className="intro"><h1>Workout</h1></section>
+ return <><section className="intro" data-tone="amber"><h1>Workout</h1></section>
   {summary&&<section className="panel stack"><h2>Session saved</h2><p>{summary}</p></section>}
   <section className="hero stack">
    {next&&program?<WorkoutPicker data={data} program={program} next={next} selectedId={selectedId} onChoose={onChoose} onStart={session=>{setSummary('');startWorkout(program,session).catch(error=>setError(error.message))}}/>:<><h2>Choose a program</h2><button onClick={onProgram}>View program</button></>}
@@ -126,11 +128,11 @@ function ActiveWorkout({data,workout,state,onFinish}:{data:Data;workout:WorkoutS
   await changes({plan:updated,changes:[...state.changes,{at:now(),code:'SESSION_SUBSTITUTION',reason}]});
  };
  return <>
-  {(finished||!state.warmupDone||resting)&&<section className="intro"><p className="eyebrow">Workout in progress</p><h1>{finished?'Finish up':resting?'Rest':'Warm up'}</h1></section>}
+  {(finished||!state.warmupDone||resting)&&<section className="intro" data-tone="amber"><p className="eyebrow">Workout in progress</p><h1>{finished?'Finish up':resting?'Rest':'Warm up'}</h1></section>}
   {!state.warmupDone?<section className="panel stack"><h2>General warm-up</h2><p className="muted">Start with a few minutes of easy movement. Each exercise has a separate warm-up option before the working sets.</p><button className="primary" onClick={()=>changes({warmupDone:true,changes:[...state.changes,{at:now(),code:'WARMUP_DEFAULT',reason:'General warm-up followed by movement-specific ramp sets.'}]})}>Continue to exercises</button></section>:
    finished?<section className="panel stack">
     <h2>Session review</h2><p>{data.sets.filter(set=>set.sessionId===workout.id&&completedWork(set)).length} completed working sets</p>
-    <label>Effort<select value={effort} onChange={event=>setEffort(event.target.value as Effort)}><option>easier</option><option>as expected</option><option>harder</option></select></label>
+    <label>Effort<ColorSelect value={effort} onChange={event=>setEffort(event.target.value as Effort)}><option>easier</option><option>as expected</option><option>harder</option></ColorSelect></label>
     <label>Session notes<textarea value={notes} onChange={event=>setNotes(event.target.value)}/></label>
     <button className="primary" disabled={busy} onClick={result}>Finish workout</button>
    </section>:exercise?state.restUntil!==undefined?<Rest until={state.restUntil} settings={data.settings} next={exercise.name} progress={working+'/'+plan.sets+' working sets'} onAdjust={restUntil=>changes({restUntil})}/>:
@@ -220,8 +222,8 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    <button className="primary spread log-button" disabled={busy}>{editing?'Save set edit':working>=plan.sets?'Add set':'Log set'}<ArrowRight size={18}/></button>
    {error&&<p className="notice" role="alert">{error}</p>}
    <div className="chips">{(current[0]||last)&&<button type="button" onClick={()=>useSet(current[0]??last!)}>Reuse last set</button>}<button type="button" onClick={()=>setReport(!report)}>Report discomfort</button>{editing&&<button type="button" onClick={reset}>Cancel edit</button>}</div>
-   <details className="list-item"><summary>Set options</summary><div className="stack">
-    <label>Set type<select value={kind} onChange={event=>setKind(event.target.value as SetRecord['setType'])}><option>working</option><option>warmup</option><option>drop</option><option>failure</option></select></label>
+   <details data-tone="violet" className="list-item"><summary>Set options</summary><div className="stack">
+    <label>Set type<ColorSelect value={kind} onChange={event=>setKind(event.target.value as SetRecord['setType'])}><option>working</option><option>warmup</option><option>drop</option><option>failure</option></ColorSelect></label>
     <label>Set notes<input value={notes} onChange={event=>setNotes(event.target.value)}/></label>
     <label className="check"><input type="checkbox" checked={done} onChange={event=>setDone(event.target.checked)}/>Completed</label>
    </div></details>
@@ -230,7 +232,7 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
   {setsDone&&!showLogger&&binding&&<button className="quiet" type="button" onClick={()=>setShowExtra(true)}>Log an extra set</button>}
   {error&&!(binding&&showLogger)&&<p className="notice" role="alert">{error}</p>}
   <p className="muted">{rec?.reason??'Choose an equipment setup to track load on this exercise.'}</p>
-  <details className="list-item"><summary>Instructions and warm-up</summary><p>{exercise.instructions}</p>
+  <details data-tone="teal" className="list-item"><summary>Instructions and warm-up</summary><p>{exercise.instructions}</p>
    <p>Start with a light practice set. {rec?.weight!==undefined?'Ramp with approximately 50% and 75% of the working target if useful.':'Choose comfortable ramp weights while you establish a working load.'}</p>
    {binding&&!timed&&<div className="chips">{[0.5,0.75].map(factor=><button key={factor} type="button" onClick={()=>{reset();setKind('warmup');setRir('5');setReps(factor===0.5?'8':'4');if(rec?.weight!==undefined)setWeight(String(Math.round(rec.weight*factor*4)/4));requestAnimationFrame(()=>document.getElementById('log-set')?.scrollIntoView({block:'center'}))}}>Log {factor===0.5?'first':'second'} ramp set</button>)}</div>}
   </details>
@@ -239,10 +241,10 @@ function Movement({exercise,binding,data,workout,state,plan,replace,move}:{exerc
    const updated={...plan,bindingId:selected.id,exerciseId:next.id};
    void replace(updated,'Use '+selected.bindingName+' for '+next.name+' in this session.');setBindingEditor(false);
   }}/>}
-  <details className="list-item"><summary>Previous performance</summary>{last?<p>{last.weightMagnitude} {last.unit} · {last.reps} {measure}{!timed?' · '+last.rir+' RIR':''} · {new Date(last.timestamp).toLocaleDateString()}</p>:<p className="muted">Log a working set on this machine to establish history.</p>}</details>
-  {applicable.length>0&&<details className="list-item"><summary>Historical weights · Reference only</summary>{applicable.map(note=><p key={note.id}>{note.min===note.max?note.min:note.min+'–'+note.max} {note.unit}{note.unit!==binding?.unit?' · Recorded unit differs from this machine':''}</p>)}</details>}
-  {current.length>0&&<details><summary>Logged sets · {current.length}</summary>{current.map(set=><div className="line spread" key={set.id}><span>{set.setType} · {set.weightMagnitude} {set.unit} × {set.reps} {measure} {set.discomfort?'· Discomfort':''}</span><button onClick={()=>useSet(set,true)}>Edit</button>{set.id===current[0].id&&<button onClick={async()=>{try{await db.transaction('rw',[db.sets,db.workoutStates],async()=>{await db.sets.delete(set.id);await db.workoutStates.update(workout.id,{restUntil:undefined})})}catch(error){setError((error as Error).message)}}}>Undo</button>}</div>)}</details>}
-  <details open={restricted?true:undefined}><summary>Stop or replace this exercise</summary>
+  <details data-tone="blue" className="list-item"><summary>Previous performance</summary>{last?<p>{last.weightMagnitude} {last.unit} · {last.reps} {measure}{!timed?' · '+last.rir+' RIR':''} · {new Date(last.timestamp).toLocaleDateString()}</p>:<p className="muted">Log a working set on this machine to establish history.</p>}</details>
+  {applicable.length>0&&<details data-tone="amber" className="list-item"><summary>Historical weights · Reference only</summary>{applicable.map(note=><p key={note.id}>{note.min===note.max?note.min:note.min+'–'+note.max} {note.unit}{note.unit!==binding?.unit?' · Recorded unit differs from this machine':''}</p>)}</details>}
+  {current.length>0&&<details data-tone="lime"><summary>Logged sets · {current.length}</summary>{current.map(set=><div className="line spread" key={set.id}><span>{set.setType} · {set.weightMagnitude} {set.unit} × {set.reps} {measure} {set.discomfort?'· Discomfort':''}</span><button onClick={()=>useSet(set,true)}>Edit</button>{set.id===current[0].id&&<button onClick={async()=>{try{await db.transaction('rw',[db.sets,db.workoutStates],async()=>{await db.sets.delete(set.id);await db.workoutStates.update(workout.id,{restUntil:undefined})})}catch(error){setError((error as Error).message)}}}>Undo</button>}</div>)}</details>}
+  <details data-tone="coral" open={restricted?true:undefined}><summary>Stop or replace this exercise</summary>
    <p className="muted">Stop if you feel discomfort. Choose another suitable movement only if you want to continue.</p>
    <button onClick={()=>{setConfigure(false);setBindingEditor(true);requestAnimationFrame(()=>document.querySelector('.machine-picker')?.scrollIntoView({block:'start'}))}}>Find a suitable alternative</button>
   </details>

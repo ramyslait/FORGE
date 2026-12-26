@@ -1,3 +1,5 @@
+import {groupTone,toneAt} from './menu-colors';
+import {ColorSelect} from './color-select';
 import {useState} from 'react';
 import {saveProfile} from './db';
 import {parseInventory} from './backup';
@@ -41,39 +43,39 @@ export function ProfileForm({profile,onSave,bindings=[]}:{profile?:Profile;onSav
   <section className="panel stack">
    <h2>Training preferences</h2>
    <div className="columns">
-    <label>Goal<select value={draft.goal} onChange={event=>edit('goal',event.target.value as Profile['goal'])}><option value="maintain">Maintain</option><option value="bulk">Bulk</option><option value="cut">Cut</option></select></label>
-    <label>Experience<select value={draft.experience} onChange={event=>edit('experience',event.target.value as Profile['experience'])}>{['beginner','intermediate','advanced'].map(value=><option key={value}>{value}</option>)}</select></label>
+    <label>Goal<ColorSelect value={draft.goal} onChange={event=>edit('goal',event.target.value as Profile['goal'])}><option value="maintain">Maintain</option><option value="bulk">Bulk</option><option value="cut">Cut</option></ColorSelect></label>
+    <label>Experience<ColorSelect value={draft.experience} onChange={event=>edit('experience',event.target.value as Profile['experience'])}>{['beginner','intermediate','advanced'].map(value=><option key={value}>{value}</option>)}</ColorSelect></label>
    </div>
    <div className="columns">
-    <label>Availability<select value={draft.availabilityMode} onChange={event=>setDraft({...draft,availabilityMode:event.target.value as Profile['availabilityMode'],cycleRest:undefined})}><option value="variable">Rolling rotation</option><option value="fixed">Fixed weekdays</option><option value="mixed">Mixed schedule</option></select></label>
-    {rest?<label>Workouts per cycle<select value={rest.length} onChange={event=>edit('cycleRest',Array.from({length:Number(event.target.value)},(_,i)=>rest[i]??1))}>{Array.from({length:14},(_,i)=><option key={i}>{i+1}</option>)}</select></label>:<label>Days per week<input required type="number" min="1" max="7" value={draft.daysPerWeek||''} onChange={event=>edit('daysPerWeek',event.target.valueAsNumber)}/></label>}
+    <label>Availability<ColorSelect value={draft.availabilityMode} onChange={event=>setDraft({...draft,availabilityMode:event.target.value as Profile['availabilityMode'],cycleRest:undefined})}><option value="variable">Rolling rotation</option><option value="fixed">Fixed weekdays</option><option value="mixed">Mixed schedule</option></ColorSelect></label>
+    {rest?<label>Workouts per cycle<ColorSelect value={rest.length} onChange={event=>edit('cycleRest',Array.from({length:Number(event.target.value)},(_,i)=>rest[i]??1))}>{Array.from({length:14},(_,i)=><option key={i}>{i+1}</option>)}</ColorSelect></label>:<label>Days per week<input required type="number" min="1" max="7" value={draft.daysPerWeek||''} onChange={event=>edit('daysPerWeek',event.target.valueAsNumber)}/></label>}
    </div>
    {draft.availabilityMode==='variable'&&<label className="check"><input type="checkbox" checked={!!rest} onChange={event=>edit('cycleRest',event.target.checked?Array.from({length:draft.daysPerWeek||3},()=>1):undefined)}/>Set rest days between rotations</label>}
    {rest&&<div className="inner stack">
     <p>{cycleDays(rest)}-day cycle · {roundNumber(rest.length*7/cycleDays(rest))} workouts per week on average</p>
-    {rest.map((days,i)=><label key={i}>Rest days after rotation {i+1}<select value={days} onChange={event=>edit('cycleRest',rest.map((value,index)=>index===i?Number(event.target.value):value))}>{Array.from({length:15},(_,n)=><option key={n}>{n}</option>)}</select></label>)}
+    {rest.map((days,i)=><label key={i}>Rest days after rotation {i+1}<ColorSelect value={days} onChange={event=>edit('cycleRest',rest.map((value,index)=>index===i?Number(event.target.value):value))}>{Array.from({length:15},(_,n)=><option key={n}>{n}</option>)}</ColorSelect></label>)}
    </div>}
-   {draft.availabilityMode!=='variable'&&<fieldset><legend>Pinned weekdays</legend><div className="chips">{weekdayNames.map((day,index)=><button key={day} type="button" aria-pressed={draft.fixedWeekdays?.includes(index)??false} onClick={()=>edit('fixedWeekdays',draft.fixedWeekdays?.includes(index)?draft.fixedWeekdays.filter(value=>value!==index):[...draft.fixedWeekdays??[],index])}>{day}</button>)}</div></fieldset>}
+   {draft.availabilityMode!=='variable'&&<fieldset><legend>Pinned weekdays</legend><div className="chips">{weekdayNames.map((day,index)=><button key={day} data-tone={toneAt(index)} type="button" aria-pressed={draft.fixedWeekdays?.includes(index)??false} onClick={()=>edit('fixedWeekdays',draft.fixedWeekdays?.includes(index)?draft.fixedWeekdays.filter(value=>value!==index):[...draft.fixedWeekdays??[],index])}>{day}</button>)}</div></fieldset>}
    <p className="muted">Volume window · {draft.availabilityMode==='variable'?'Trailing 7 days':'Calendar week (Monday–Sunday)'}</p>
-   <details><summary>Muscle priorities</summary>
+   <details data-tone="violet"><summary>Muscle priorities</summary>
     <p className="muted">Set a group once. Regions follow it unless you choose their own level. Indirect work can still count when direct training is off.</p>
-    {groups.map(group=><details className="list-item" key={group}>
-     <summary>{group}<small>{priorityLabels[level(draft.musclePriorities[group])??'normal']} · {muscleGroups[group].filter(muscle=>draft.musclePriorities[muscle]!==undefined).length} overrides</small></summary>
+    {groups.map(group=><details data-tone={groupTone[group]} className="list-item" key={group}>
+     <summary>{group}<small>{priorityLabels[level(draft.musclePriorities[group])??'normal']} · Overrides {muscleGroups[group].filter(muscle=>draft.musclePriorities[muscle]!==undefined).length}</small></summary>
      <div className="stack">
-      <label>Overall {group.toLowerCase()}<select value={level(draft.musclePriorities[group])??'normal'} onChange={event=>setPriority(group,event.target.value as Priority)}>{options}</select></label>
+      <label>Overall {group.toLowerCase()}<ColorSelect value={level(draft.musclePriorities[group])??'normal'} onChange={event=>setPriority(group,event.target.value as Priority)}>{options}</ColorSelect></label>
       {muscleGroups[group].map(muscle=><label key={muscle}>{muscleLabel(muscle)}
-       <select value={level(draft.musclePriorities[muscle])??''} onChange={event=>setPriority(muscle,event.target.value as Priority|'')}>
+       <ColorSelect tone="cyan" value={level(draft.musclePriorities[muscle])??''} onChange={event=>setPriority(muscle,event.target.value as Priority|'')}>
         <option value="">Use group · {priorityLabels[level(draft.musclePriorities[group])??'normal']}</option>{options}
-       </select>
+       </ColorSelect>
        {typeof draft.musclePriorities[muscle]==='object'&&<small>Previous High ranking retained. Choose another level to clear it.</small>}
       </label>)}
      </div>
     </details>)}
    </details>
-   <details><summary>Workout limits and preferences</summary><div className="stack">
+   <details data-tone="teal"><summary>Workout limits and preferences</summary><div className="stack">
     <label>Maximum workout minutes<input type="number" min="10" max="240" placeholder="No limit" value={draft.maxMinutes??''} onChange={event=>edit('maxMinutes',event.target.value?event.target.valueAsNumber:undefined)}/></label>
-    <label>Indirect credit per set<select value={draft.indirectWeight??''} onChange={event=>edit('indirectWeight',event.target.value===''?undefined:Number(event.target.value))}><option value="">Use each exercise’s weights</option>{[0,.25,.5,.75,1].map(value=><option key={value}>{value}</option>)}</select></label>
-    {bindings.length>0&&<details><summary>Preferred exercises and machines</summary>{bindings.map(item=><label key={item.id} className="check"><input type="checkbox" checked={draft.preferredBindings?.includes(item.id)??false} onChange={event=>edit('preferredBindings',event.target.checked?[...draft.preferredBindings??[],item.id]:draft.preferredBindings?.filter(id=>id!==item.id))}/>{item.bindingName}</label>)}</details>}
+    <label>Indirect credit per set<ColorSelect value={draft.indirectWeight??''} onChange={event=>edit('indirectWeight',event.target.value===''?undefined:Number(event.target.value))}><option value="">Use each exercise’s weights</option>{[0,.25,.5,.75,1].map(value=><option key={value}>{value}</option>)}</ColorSelect></label>
+    {bindings.length>0&&<details data-tone="amber"><summary>Preferred exercises and machines</summary>{bindings.map(item=><label key={item.id} className="check"><input type="checkbox" checked={draft.preferredBindings?.includes(item.id)??false} onChange={event=>edit('preferredBindings',event.target.checked?[...draft.preferredBindings??[],item.id]:draft.preferredBindings?.filter(id=>id!==item.id))}/>{item.bindingName}</label>)}</details>}
    </div></details>
   </section>
   {!profile&&<section className="panel stack"><h2>Bring your inventory</h2><label>Import private inventory<input type="file" accept=".json,application/json" onChange={async event=>{

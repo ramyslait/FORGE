@@ -1,3 +1,5 @@
+import {areaTone,toneAt} from './menu-colors';
+import {ColorSelect} from './color-select';
 import {createRoot} from 'react-dom/client';
 import {useEffect,useMemo,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
@@ -109,12 +111,12 @@ function App(){
   <PwaStatus showInstall={!profile||(page==='Profile'&&section==='Settings')}/>
   <main id="forge-main" tabIndex={-1} className="stack page-content">
    {loadingError?<p className="notice" role="alert">Local storage could not open. {loadingError}</p>:!data?<p role="status">Opening your training log…</p>:!profile?<>
-    <section className="intro"><h1>Set up FORGE</h1><p className="muted">Add your training preferences and the equipment you use.</p></section>
+    <section className="intro" data-tone={areaTone[section??page]}><h1>Set up FORGE</h1><p className="muted">Add your training preferences and the equipment you use.</p></section>
     <ProfileForm onSave={()=>go('Home')}/>
     <DataPanel restoreOnly onReset={reset}/>
    </>:<>
     {page==='Home'&&<>
-     <section className="intro">
+     <section className="intro" data-tone={areaTone[section??page]}>
       <p className="eyebrow">{new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'}).format(new Date())}</p>
       <h1>Welcome, {profile.username}.</h1>
      </section>
@@ -144,20 +146,20 @@ function App(){
      <BackupReminder lastBackupAt={data.settings?.lastBackupAt} onOpen={()=>go('Profile','Data')}/>
     </>}
     {page==='Program'&&<>
-     <section className="intro"><h1>Program</h1></section>
+     <section className="intro" data-tone={areaTone[section??page]}><h1>Program</h1></section>
      <SectionNav label="Program sections" items={sections.Program} current={section} onChange={item=>go('Program',item)}/>
      {section==='Gym equipment'&&<Inventory exercises={data.exercises} bindings={data.bindings} equipment={data.equipment}/>}
      {section==='Changes'&&<>
       <Proposals {...data} audit onProgramUpdated={()=>go('Program','Plan')}/>
       <RecentChanges states={data.workoutStates}/>
-      {data.programs.length>0&&<section className="panel stack"><h2>Version history</h2>{data.programs.map(version=><details key={version.id} className="list-item"><summary>Version {version.version} · {version.split}<small>{new Date(version.createdAt).toLocaleDateString()} · {version.approvalState}</small></summary><p>{version.notes.split(' · ').at(-1)}</p></details>)}</section>}
+      {data.programs.length>0&&<section className="panel stack"><h2>Version history</h2>{data.programs.map(version=><details data-tone={toneAt(version.version-1)} key={version.id} className="list-item"><summary>Version {version.version} · {version.split}<small>{new Date(version.createdAt).toLocaleDateString()} · {version.approvalState}</small></summary><p>{version.notes.split(' · ').at(-1)}</p></details>)}</section>}
      </>}
     {section==='Plan'&&<>
       {advice&&<section className="hero stack split-advice">
        <p className="eyebrow">{advice.samePlan?'Your split fits':advice.program.split===program?.split&&!building?'Refine your split':'Recommended split'}</p>
        <h2>{advice.program.split}</h2>
        <p>{advice.reason}</p>
-       <details><summary>Why this split?</summary>
+       <details data-tone="cyan"><summary>Why this split?</summary>
         <p className="muted">FORGE checks your current routine first. It compares coverage, recovery, duration and direct work for your priorities. Repeated gaps need two fully logged periods. Arrows show current and suggested training days.</p>
         {advice.evidence.map((entry,index)=><p className="line" key={index}>{entry}</p>)}
        </details>
@@ -167,14 +169,14 @@ function App(){
       {!advice&&!draft&&<p className="muted">Add gym equipment or check your restrictions to get a split recommendation.</p>}
       {(!program||showGenerator)&&!draft&&<section className="panel stack">
        <div className="spread"><h2>{program?'Build a new plan':'Build your plan'}</h2>{program&&<button className="quiet" onClick={()=>setShowGenerator(false)}>Back to plan</button>}</div>
-       <label>Training split<select value={split} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>
+       <label>Training split<ColorSelect value={split} optionTones={Object.fromEntries(splits.map(value=>[value,toneAt(splitDays[value].length-1)]))} onChange={event=>{setSplit(event.target.value as typeof split);setDraft(undefined)}}>
         {[1,2,3,4,5,6].map(count=><optgroup key={count} label={count===1?'Any schedule':count+'+ workouts per '+(profile.cycleRest?'cycle':'week')} disabled={count>sessionCount(profile)}>
          {splits.filter(value=>splitDays[value].length===count).map(value=><option key={value} value={value}>{value==='PPL'?'Push / Pull / Legs (PPL)':value}</option>)}
         </optgroup>)}
-       </select></label>
+       </ColorSelect></label>
        <p className="muted">{splitDays[split].map(day=>day.name).join(' → ')}</p>
        <button className="quiet spread" onClick={()=>go('Profile','Training')}>{schedule}<ChevronRight size={17}/></button>
-       <details className="list-item"><summary>Machines for this plan<small>{data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</small></summary>
+       <details data-tone="amber" className="list-item"><summary>Machines for this plan<small>{data.equipment.filter(item=>!excludedGear.includes(item.id)).length} selected</small></summary>
         {addingMachine?<><button onClick={()=>setAddingMachine(false)}>Back to machines</button><EquipmentForm onSave={()=>setAddingMachine(false)}/></>:
          <MachinePicker data={data} onAdd={()=>setAddingMachine(true)} excluded={excludedGear} onToggle={(id,checked)=>{
           setExcludedGear(current=>checked?current.filter(key=>key!==id):[...current,id]);
@@ -187,7 +189,7 @@ function App(){
        {preview&&'reason' in preview&&<p>{preview.reason}</p>}
        {draft?<p className="muted">{draft.notes.split(' · ').at(-1)}</p>:<p className="muted">{program?.sessions.length} sessions · {windowLabel}</p>}
        {preview&&preview.setups.length>0&&<p className="muted">Matched {preview.setups.length} new exercise setups to your gym equipment.</p>}
-       {(draft??program)!.sessions.map((template,index)=><details className="list-item" key={template.id}>
+       {(draft??program)!.sessions.map((template,index)=><details data-tone={toneAt(index)} className="list-item" key={template.id}>
         <summary>{sessionName(template,(draft??program)!)}<small>{template.exercises.length} exercises · ~{review?.minutes[index]} min{template.restAfter?' · '+template.restAfter+' rest days after':''}{template.manualOrder?' · Your order':''}</small></summary>
         {template.exercises.length?template.exercises.map((item,position)=>{
          const exercise=exerciseFor(item.exerciseId);
@@ -233,23 +235,23 @@ function App(){
     </>}
     {page==='Workout'&&<Workout data={data} program={program} next={next} selectedId={selectedId} onChoose={setSelectedId} onProgram={()=>go('Program')}/>}
     {page==='Progress'&&<>
-     <section className="intro"><h1>Progress</h1></section>
+     <section className="intro" data-tone={areaTone[section??page]}><h1>Progress</h1></section>
      <SectionNav label="Progress sections" items={sections.Progress} current={section} onChange={item=>go('Progress',item)}/>
      <Progress data={data} program={program} profile={profile} view={section==='Photos'?'Photos':section==='Muscles'?'Muscles':'Overview'} includeFailure={data.preference?.includeFailure??false} onFailure={includeFailure=>void db.trainingPreferences.put({id:'training',includeFailure}).catch(error=>setError(error.message))}/>
     </>}
     {page==='Profile'&&<>
-     <section className="intro"><h1>Profile</h1></section>
+     <section className="intro" data-tone={areaTone[section??page]}><h1>Profile</h1></section>
      <SectionNav label="Profile sections" items={sections.Profile} current={section} onChange={item=>go('Profile',item)}/>
      {section==='Training'&&<>
       <ProfileForm profile={profile} bindings={data.bindings} onSave={()=>{setDraft(undefined);setShowGenerator(false);setSplit(undefined);go('Home')}}/>
-      <details className="panel"><summary>Training restrictions and engine details</summary><div className="stack disclosure-body"><EngineKnowledge {...data} profile={profile}/></div></details>
+      <details data-tone="coral" className="panel"><summary>Training restrictions and engine details</summary><div className="stack disclosure-body"><EngineKnowledge {...data} profile={profile}/></div></details>
      </>}
      {section==='Data'&&<DataPanel lastBackupAt={data.settings?.lastBackupAt} onReset={reset}/>}
-     {section==='Settings'&&data.settings&&<section className="panel stack"><h2>Appearance and timer</h2><label>Theme<select value={data.settings.theme} onChange={event=>db.settings.update('settings',{theme:event.target.value as 'dark'|'light'|'system'}).catch(error=>setError(error.message))}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label><label className="check"><input type="checkbox" checked={data.settings.haptics} onChange={event=>void db.settings.update('settings',{haptics:event.target.checked}).catch(error=>setError(error.message))}/>Rest timer haptics</label><label className="check"><input type="checkbox" checked={data.settings.sound} onChange={event=>void db.settings.update('settings',{sound:event.target.checked}).catch(error=>setError(error.message))}/>Rest timer sound</label>{error&&<p role="alert">{error}</p>}</section>}
+     {section==='Settings'&&data.settings&&<section className="panel stack"><h2>Appearance and timer</h2><label>Theme<ColorSelect value={data.settings.theme} onChange={event=>db.settings.update('settings',{theme:event.target.value as 'dark'|'light'|'system'}).catch(error=>setError(error.message))}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></ColorSelect></label><label className="check"><input type="checkbox" checked={data.settings.haptics} onChange={event=>void db.settings.update('settings',{haptics:event.target.checked}).catch(error=>setError(error.message))}/>Rest timer haptics</label><label className="check"><input type="checkbox" checked={data.settings.sound} onChange={event=>void db.settings.update('settings',{sound:event.target.checked}).catch(error=>setError(error.message))}/>Rest timer sound</label>{error&&<p role="alert">{error}</p>}</section>}
     </>}
    </>}
   </main>
-  {profile&&<nav aria-label="Main navigation" className="bottom">{navigation.map(({page:destination,icon:Icon})=><button key={destination} aria-current={page===destination?'page':undefined} onClick={()=>go(destination)}><span className="nav-icon"><Icon size={21}/></span>{destination}</button>)}</nav>}
+  {profile&&<nav aria-label="Main navigation" className="bottom">{navigation.map(({page:destination,icon:Icon})=><button data-tone={areaTone[destination]} key={destination} aria-current={page===destination?'page':undefined} onClick={()=>go(destination)}><span className="nav-icon"><Icon size={21}/></span>{destination}</button>)}</nav>}
  </div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

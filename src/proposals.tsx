@@ -1,3 +1,5 @@
+import {toneAt} from './menu-colors';
+import {ColorSelect} from './color-select';
 import {useState} from 'react';
 import {proposalDiff,queueProposal,resolveProposal,visibleProposals,windowLabel,type volumeRows} from './adaptation';
 import {weekdayNames} from './engine';
@@ -46,13 +48,13 @@ function PlanEditor({initial,exercises,bindings,equipment=[],injuries=[],sets=[]
    await onSave({...draft,split:'Custom',sessions:draft.sessions.map(template=>({...template,rotationSlot:template.weekday===undefined?slot++:undefined,exercises:template.exercises.map((item,order)=>({...item,order}))}))});
   }catch(error){setError((error as Error).message)}finally{setBusy(false)}
  }}>
-  {draft.sessions.map((template,index)=><details key={template.id} className="list-item" open={returnTo===template.id?true:undefined}><summary>Session {index+1} · {template.weekday===undefined?'Rotation':weekdayNames[template.weekday]}<small>{template.exercises.length} exercises</small></summary>
+  {draft.sessions.map((template,index)=><details data-tone={toneAt(index)} key={template.id} className="list-item" open={returnTo===template.id?true:undefined}><summary>Session {index+1} · {template.weekday===undefined?'Rotation':weekdayNames[template.weekday]}<small>{template.exercises.length} exercises</small></summary>
    <div className="chips">
     <button type="button" disabled={index===0} onClick={()=>reorder(index,index-1)}>Earlier session</button>
     <button type="button" disabled={index===draft.sessions.length-1} onClick={()=>reorder(index,index+1)}>Later session</button>
     <button type="button" onClick={()=>setDraft({...draft,sessions:draft.sessions.filter((_,i)=>i!==index)})}>Remove session</button>
    </div>
-   <label>Schedule<select value={template.weekday??''} onChange={event=>replace(index,{...template,weekday:event.target.value===''?undefined:Number(event.target.value)})}><option value="">Rotation</option>{weekdayNames.map((name,day)=><option value={day} key={name}>{name}</option>)}</select></label>
+   <label>Schedule<ColorSelect value={template.weekday??''} onChange={event=>replace(index,{...template,weekday:event.target.value===''?undefined:Number(event.target.value)})}><option value="">Rotation</option>{weekdayNames.map((name,day)=><option value={day} key={name}>{name}</option>)}</ColorSelect></label>
    {template.exercises.map((item,position)=>{
     const exchange=(other:number)=>{const ordered=[...template.exercises];[ordered[position],ordered[other]]=[ordered[other],ordered[position]];replace(index,{...template,manualOrder:true,exercises:ordered})};
     const update=(patch:Partial<typeof item>)=>replace(index,{...template,exercises:template.exercises.map((entry,i)=>i===position?{...entry,...patch}:entry)});
@@ -68,14 +70,14 @@ function PlanEditor({initial,exercises,bindings,equipment=[],injuries=[],sets=[]
       setReturnTo(template.id);
       setSetup({exercise:current,existing:savedBindings.find(binding=>binding.id===item.bindingId),apply:(binding:ExerciseMachineBinding,exercise:Exercise)=>apply(exercise,binding)});
      }}>Choose machine · {savedBindings.find(binding=>binding.id===item.bindingId)?.bindingName??'Select'}</button>}
-     <details><summary>{current?'Browse matching exercises':'Browse exercises'}</summary>
+     <details data-tone="teal"><summary>{current?'Browse matching exercises':'Browse exercises'}</summary>
       {current&&<p className="muted">Different movements may train the same muscle in a different way. Check the exercise before replacing it.</p>}
-      <label>Exercise to set up<select value="" onChange={event=>{
+      <label>Exercise to set up<ColorSelect value="" onChange={event=>{
        const exercise=byId.get(event.target.value);
        if(exercise&&matches(exercise)){
         setReturnTo(template.id);setSetup({exercise,apply:(binding:ExerciseMachineBinding,next:Exercise)=>apply(next,binding)});
        }
-      }}><option value="">Choose an exercise</option>{[...byId.values()].filter(matches).sort((a,b)=>a.name.localeCompare(b.name)).map(exercise=><option key={exercise.id} value={exercise.id}>{exercise.name} · {exercise.equipmentType}{current&&equivalence(current,exercise).match==='Different'?' · Different movement':''}</option>)}</select></label>
+      }}><option value="">Choose an exercise</option>{[...byId.values()].filter(matches).sort((a,b)=>a.name.localeCompare(b.name)).map(exercise=><option key={exercise.id} value={exercise.id}>{exercise.name} · {exercise.equipmentType}{current&&equivalence(current,exercise).match==='Different'?' · Different movement':''}</option>)}</ColorSelect></label>
      </details>
      <div className="columns"><label>Sets<input required type="number" min="1" max="20" value={item.sets||''} onChange={event=>update({sets:event.target.valueAsNumber})}/></label><label>Rest (seconds)<input required type="number" min="0" max="600" value={Number.isFinite(item.restSec)?item.restSec:''} onChange={event=>update({restSec:event.target.valueAsNumber})}/></label>
      <label>{workUnit(current)==='seconds'?'Min seconds':'Min reps'}<input required type="number" min="1" max={item.repRange[1]||100} value={item.repRange[0]||''} onChange={event=>update({repRange:[event.target.valueAsNumber,item.repRange[1]]})}/></label><label>{workUnit(current)==='seconds'?'Max seconds':'Max reps'}<input required type="number" min={item.repRange[0]||1} max="100" value={item.repRange[1]||''} onChange={event=>update({repRange:[item.repRange[0],event.target.valueAsNumber]})}/></label></div>
@@ -114,7 +116,7 @@ export async function proposeGeneratedProgram(before:Program,after:Program,setup
 }
 
 function ProgramSnapshot({title,program,exercises,bindings}:{title:string;program:Program}&Catalog){
- return <details className="inner"><summary>{title} · {program.split} · {program.sessions.length} sessions</summary>
+ return <details data-tone={title==="Current"?"blue":"violet"} className="inner"><summary>{title} · {program.split} · {program.sessions.length} sessions</summary>
   {program.sessions.map(template=><div key={template.id} className="line"><strong>{sessionName(template,program)}{template.restAfter!==undefined?' · '+template.restAfter+' rest days after':''}</strong>
    <ol>{template.exercises.map((item,i)=><li key={i}>{exercises.find(exercise=>exercise.id===item.exerciseId)?.name??'Exercise unavailable'} · {bindings.find(binding=>binding.id===item.bindingId)?.bindingName??'Unbound'} · {item.sets} × {item.repRange.join('–')} {workUnit(exercises.find(exercise=>exercise.id===item.exerciseId))} · {item.restSec}s</li>)}</ol>
   </div>)}
@@ -137,14 +139,14 @@ function ProposalCard({proposal,readOnly=false,onProgramUpdated,...catalog}:{pro
   catch(error){setError((error as Error).message)}
   finally{setBusy(false)}
  };
- return <details className="list-item" open={readOnly?undefined:true}>
+ return <details data-tone={diff.kind==="volume"?"teal":"pink"} className="list-item" open={readOnly?undefined:true}>
   <summary>{proposal.type}<small>{proposal.state} · {new Date(proposal.createdAt).toLocaleDateString()}</small></summary>
   <p>{proposal.reason.split(' · ').at(-1)}</p>
   {diff.kind==='volume'?<p>{muscleLabel(diff.muscle)} · {windowLabel(diff.window)} · {diff.before} → {diff.after} sets</p>:<>
    <ProgramSnapshot title="Current" program={diff.before} {...catalog}/>
    <ProgramSnapshot title="Proposed" program={diff.after} {...catalog}/>
   </>}
-  <details><summary>Evidence</summary><ul>{proposal.evidence.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>
+  <details data-tone="cyan"><summary>Evidence</summary><ul>{proposal.evidence.map((entry,i)=><li key={i}>{entry}</li>)}</ul></details>
   {proposal.suppressionUntil&&<p className="muted">{proposal.state==='rejected'?'Suppressed until':'Remind on'} {new Date(proposal.suppressionUntil).toLocaleDateString()}</p>}
   {!readOnly&&proposal.state==='pending'&&<>
    <div className="chips"><button disabled={busy} className="primary" onClick={()=>decide('accepted')}>Accept</button><button disabled={busy} onClick={()=>decide('rejected')}>Reject</button><button disabled={busy} onClick={()=>setModifying(!modifying)}>Modify</button><button disabled={busy} onClick={()=>decide('later')}>Remind tomorrow</button></div>

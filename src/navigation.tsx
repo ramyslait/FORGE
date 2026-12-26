@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {areaTone} from './menu-colors';
 import {CalendarDays,ChartNoAxesCombined,Dumbbell,House,UserRound} from 'lucide-react';
 
 export const navigation=[{page:'Home',icon:House},{page:'Program',icon:CalendarDays},{page:'Workout',icon:Dumbbell},{page:'Progress',icon:ChartNoAxesCombined},{page:'Profile',icon:UserRound}] as const;
@@ -46,6 +47,6 @@ export function useNavigation(){
 }
 export function SectionNav<T extends readonly Section[]>({label,items,current,onChange}:{label:string;items:T;current?:Section;onChange:(section:T[number])=>void}){
  return <nav className="section-nav" aria-label={label}>
-  {items.map(item=><button key={item} type="button" aria-current={item===current?'page':undefined} onClick={()=>onChange(item)}>{item}</button>)}
+  {items.map(item=><button data-tone={areaTone[item]} key={item} type="button" aria-current={item===current?'page':undefined} onClick={()=>onChange(item)}>{item}</button>)}
  </nav>;
 }

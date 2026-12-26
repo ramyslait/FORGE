@@ -1,3 +1,5 @@
+import {optionTone} from './menu-colors';
+import {ColorSelect} from './color-select';
 import {useEffect,useState} from 'react';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {db} from './db';
@@ -43,7 +45,7 @@ export function Photos(){
  const [confirm,setConfirm]=useState('');
  return <section className="panel stack">
   <h2>Physique photos</h2>
-  <details><summary>Add a photo</summary><form className="inner stack" onSubmit={async event=>{
+  <details data-tone="violet"><summary>Add a photo</summary><form className="inner stack" onSubmit={async event=>{
    event.preventDefault();if(!file||busy)return;
    setBusy(true);setError('');
    try{const image=await downscalePhoto(file);await db.photos.add({id:id(),date,category,notes,...image});setFile(undefined);setNotes('');setKey(value=>value+1)}
@@ -51,14 +53,14 @@ export function Photos(){
    finally{setBusy(false)}
   }}>
    <label>Camera or photo library<input required key={key} type="file" accept="image/*" onChange={event=>setFile(event.target.files?.[0])}/></label>
-   <div className="columns"><label>Photo date<input required type="date" value={date} onChange={event=>setDate(event.target.value)}/></label><label>View<select value={category} onChange={event=>setCategory(event.target.value as ProgressPhoto['category'])}><option>front</option><option>side</option><option>back</option></select></label></div>
+   <div className="columns"><label>Photo date<input required type="date" value={date} onChange={event=>setDate(event.target.value)}/></label><label>View<ColorSelect value={category} onChange={event=>setCategory(event.target.value as ProgressPhoto['category'])}><option>front</option><option>side</option><option>back</option></ColorSelect></label></div>
    <label>Photo notes<input value={notes} onChange={event=>setNotes(event.target.value)}/></label>
    <button className="primary" disabled={busy||!file}>Save photo</button>
   </form></details>
   {error&&<p role="alert" className="notice">{error}</p>}
   {compare.length===2&&<div className="columns photo-compare" aria-label="Photo comparison">{compare.map(photoId=>{const photo=photos.find(item=>item.id===photoId);return photo&&<figure key={photo.id}><PhotoImage photo={photo}/><figcaption>{photo.date} · {photo.category}</figcaption></figure>})}</div>}
   {!photos.length&&<p className="muted">Add a photo to start your timeline. Select two photos to compare them.</p>}
-  {photos.map(photo=><details key={photo.id} className="list-item"><summary>{photo.date} · {photo.category}</summary><PhotoImage photo={photo}/>{photo.notes&&<p>{photo.notes}</p>}
+  {photos.map(photo=><details data-tone={optionTone(photo.category,0)} key={photo.id} className="list-item"><summary>{photo.date} · {photo.category}</summary><PhotoImage photo={photo}/>{photo.notes&&<p>{photo.notes}</p>}
    <div className="chips"><button aria-pressed={compare.includes(photo.id)} onClick={()=>setCompare(current=>current.includes(photo.id)?current.filter(item=>item!==photo.id):[...current.slice(-1),photo.id])}>Compare</button>
    <button onClick={()=>setConfirm(confirm===photo.id?'':photo.id)}>{confirm===photo.id?'Cancel':'Delete photo'}</button>
    {confirm===photo.id&&<button onClick={async()=>{try{await db.photos.delete(photo.id);setCompare(current=>current.filter(item=>item!==photo.id));setConfirm('')}catch(error){setError((error as Error).message)}}}>Confirm deletion</button>}</div>
